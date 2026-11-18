@@ -21,3 +21,10 @@ ml/runs/
 *.pt
 *.ckpt
 *.h5
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.ipynb_checkpoints/

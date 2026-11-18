@@ -29,7 +29,7 @@ export function TopBar({ genreId, onGenre, grid, onGrid }) {
     <header className="topbar">
       <div className="brand">
         <Mark />
-        <span className="brand-name">AI Photo Guide</span>
+        <span className="brand-name">ShutterHelp</span>
       </div>
       <div className="top-ctl">
         <label className="select">
