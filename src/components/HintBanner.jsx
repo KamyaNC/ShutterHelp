@@ -30,7 +30,7 @@ function TurnArrow({ direction }) {
 }
 
 // Arrows drawn on the camera view.
-export default function HintBanner({ guidance }) {
+export default function HintArrows({ guidance }) {
   if (!guidance) return null;
   const { primary } = guidance;
   return (
@@ -42,32 +42,5 @@ export default function HintBanner({ guidance }) {
         <TurnArrow direction={primary.direction} />
       )}
     </>
-  );
-}
-
-// Text hint, lamp and score. Lives in the control deck so it never covers the scene.
-export function Readout({ guidance }) {
-  const primary = guidance?.primary ?? { direction: 'wait', text: 'Point the camera at the sky' };
-  const score = guidance?.score ?? 0;
-  const ok = primary.direction === 'ok';
-  const lit = Math.round(score * 10);
-
-  return (
-    <div className={`lcd ${ok ? 'lcd-ok' : ''}`}>
-      <div className="lcd-main">
-        <span className="lamp" aria-hidden="true" />
-        <span className="lcd-text" role="status" aria-live="polite">
-          {primary.text}
-        </span>
-        <span className="lcd-score" aria-hidden="true">
-          {Math.round(score * 100)}
-        </span>
-      </div>
-      <div className="ticks" aria-hidden="true">
-        {Array.from({ length: 10 }, (_, i) => (
-          <i key={i} className={i < lit ? 'on' : ''} />
-        ))}
-      </div>
-    </div>
   );
 }
