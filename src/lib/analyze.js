@@ -64,3 +64,44 @@ export function analyzeFrame(image, { gain = 1 } = {}) {
       : { found: false, x: 0, y: 0 },
   };
 }
+
+/**
+ * Face metering: brightness of a region (fractions of the frame), e.g. the skin
+ * between the eyes and the chin. Photographers expose for the face, not the frame.
+ * @returns {{mean:number, clipHigh:number, clipLow:number} | null}
+ */
+export function measureRegion(image, box, { gain = 1 } = {}) {
+  const { data, width, height } = image;
+  const x0 = Math.max(0, Math.floor(box.x * width));
+  const x1 = Math.min(width, Math.ceil((box.x + box.w) * width));
+  const y0 = Math.max(0, Math.floor(box.y * height));
+  const y1 = Math.min(height, Math.ceil((box.y + box.h) * height));
+  let n = 0;
+  let sum = 0;
+  let high = 0;
+  let low = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * width + x) * 4;
+      const l = Math.min(255, luma(data[i], data[i + 1], data[i + 2]) * gain);
+      sum += l;
+      if (l >= 250) high++;
+      if (l <= 8) low++;
+      n++;
+    }
+  }
+  if (!n) return null;
+  return { mean: sum / n / 255, clipHigh: high / n, clipLow: low / n };
+}
+
+/** The skin area used for face metering: cheeks and nose, between the eyes and the chin. */
+export function skinBox(features) {
+  if (!features?.hasFace) return null;
+  const { faceBox, eyes, chinY } = features;
+  return {
+    x: faceBox.x + faceBox.w * 0.22,
+    y: eyes.y,
+    w: faceBox.w * 0.56,
+    h: Math.max(0.005, (chinY - eyes.y) * 0.8),
+  };
+}
