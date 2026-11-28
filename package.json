@@ -8,11 +8,16 @@
     "dev:https": "HTTPS=1 vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
-    "test": "node --test src/lib/lib.test.js"
+    "test": "node --test src/lib/",
+    "postinstall": "node scripts/setup-mediapipe.mjs",
+    "setup:mediapipe": "node scripts/setup-mediapipe.mjs",
+    "tunnel": "cloudflared tunnel --no-autoupdate --url http://localhost:5173",
+    "voice:lines": "node scripts/voice-lines.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
-    "@fontsource-variable/doto": "^5.3.0",
+    "@fontsource/barlow": "^5.3.0",
+    "@fontsource/sofia-sans-extra-condensed": "^5.3.0",
+    "@mediapipe/tasks-vision": "^1.2.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
