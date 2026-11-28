@@ -1,5 +1,7 @@
 # ML plan
 
+> **Status (people-photo version):** this folder is a uv workspace (`pyproject.toml`, `uv.lock`, Python 3.12). `uv run sh-filter <folder>` marks which images contain a person, using the same rule as the app's person gate. The sections below were written for the earlier sunset/landscape version; the current ML plan is [PRODUCT_PLAN.md section 9](../../Documentation/PRODUCT_PLAN.md) and [ML_SETUP_UV.md](../../Documentation/ML_SETUP_UV.md). Run commands are in [RUNNING.md](../../Documentation/RUNNING.md).
+
 Nothing is trained yet. The app currently runs on rules; this folder is where training code will live. Models must run in the browser at 10+ fps on a mid-range phone, so keep them small (MobileNetV3-Small or EfficientNet-Lite0, input 224×224 or smaller, under ~5 MB after quantisation).
 
 ## 1. Aesthetic scorer (first model)

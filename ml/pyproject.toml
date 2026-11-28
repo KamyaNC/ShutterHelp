@@ -1,0 +1,51 @@
+[project]
+name = "shutterml"
+version = "0.1.0"
+description = "ShutterHelp ML: people-only data prep, training and export"
+authors = [
+    { name = "Sahil Mohapatra", email = "f20220112@dubai.bits-pilani.ac.in" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "mediapipe>=1.2.3",
+    "numpy>=2.5.5",
+    "onnx>=1.23.2",
+    "onnxruntime>=1.32.0",
+    "onnxscript>=0.7.2",
+    "opencv-python-headless>=5.1.0.95",
+    "pandas>=3.1.1",
+    "pillow>=13.0.0",
+    "pyyaml>=6.0.4",
+    "timm>=1.0.31",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
+    "tqdm>=4.70.1",
+]
+
+[project.scripts]
+sh-voice = "shutterml.voice_clips:main"
+shutterml = "shutterml:main"
+sh-filter = "shutterml.people:main"
+sh-framing-study = "shutterml.framing_study:main"
+sh-framing-report = "shutterml.framing_report:main"
+sh-skin-exposure = "shutterml.skin_exposure:main"
+
+[build-system]
+requires = ["uv_build>=0.10.7,<0.11.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "jupyterlab>=4.6.6",
+    "matplotlib>=3.11.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+voice = [
+    "kokoro>=0.9",
+    "soundfile>=0.14.0",
+]
+
+[tool.ruff]
+line-length = 110

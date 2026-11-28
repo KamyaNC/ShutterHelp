@@ -21,3 +21,24 @@ ml/runs/
 *.pt
 *.ckpt
 *.h5
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.ipynb_checkpoints/
+
+# MediaPipe runtime + models, copied in by scripts/setup-mediapipe.mjs
+public/mediapipe/
+
+# Python tool caches and ML outputs (regenerated, never committed)
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+ml/exports/*.onnx
+ml/*.csv
+
+# Vite cache
+.vite/
+.superpowers/

@@ -1,64 +1,51 @@
-# ShutterHelp: AI Photo Clicking Guide
+# ShutterHelp: a portrait camera coach
 
+Point your phone at a person. ShutterHelp tells you where to stand and how to hold
+the phone, sets the light for their face, and takes the photo when the framing is
+right, their eyes are open and they are still. It works on **people only**: pointed
+at a sunset or an empty room it stays quiet. Everything runs in the browser, so no
+photo leaves the phone.
 
-"STILL WORKING ON IT"
-
-
-A camera website that coaches you while you frame a shot. It overlays a grid, shows a level line, tells you which way to move ("pan left", "tilt up", "decrease exposure") and can auto-capture when the composition is good. Everything runs in the browser, so there is no upload and no lag.
-
-**v0.1 genres:** Sunset / Sunrise and Landscape.
+Full docs: [`../Documentation/`](../Documentation/README.md). Plan:
+[`PORTRAIT_ENGINE_PLAN.md`](../Documentation/PORTRAIT_ENGINE_PLAN.md).
 
 ## Run it
 
 ```bash
-npm install
-npm run dev          # http://localhost:5173 (camera works on localhost)
-npm run dev:https    # self-signed HTTPS so you can test on a phone over your LAN
-npm test             # unit tests for the analysis + guidance engine
+npm install          # also copies MediaPipe into public/mediapipe/
+npm run dev          # http://localhost:5173
+npm run dev:https    # HTTPS for testing on a phone on the same Wi-Fi
+npm test             # unit tests for src/lib
 npm run build        # production build in dist/
 ```
 
-Phones only allow camera access on HTTPS. Easiest phone test: deploy to Netlify and open the URL, or use `npm run dev:https` and accept the certificate warning.
+Phones only allow the camera over HTTPS (localhost is exempt).
 
 ## How it works
 
 ```
-camera <video> ──► downscale to 128 px ──► analyzeFrame()  ──► evaluate()  ──► hints + score
-                                           horizon, sun,        rules per       │
-device orientation (roll) ─────────────────► histogram           genre profile   ├─► arrow banner
-                                                                                 ├─► auto exposure
-                                                                                 └─► auto-capture (score held ≥ 0.85 for 0.7 s)
+camera ─► MediaPipe face + pose ─► person gate ─► measurements ─► shot type ─► framing checks ─► ONE instruction
+          (in the browser, GPU)    (3 frames)     eyes, face size,  Auto or       level → distance →       │
+                                                  crop, turn, light  chosen       crop → eye line →        ├─► arrows + text
+                                                                                  left/right → height →    ├─► auto exposure (face-metered)
+                                                                                  light → moment           └─► auto-capture (framed, eyes open,
+                                                                                                                 still, light settled)
 ```
 
 | File | Role |
 | --- | --- |
-| `src/lib/analyze.js` | Histogram, clipping, sun centroid, horizon row. Pure functions. |
-| `src/lib/genres.js` | Per-genre targets and weights. Add a genre here. |
-| `src/lib/guidance.js` | Rule engine: tilt → horizon → sun → exposure, plus a 0–1 score. |
-| `src/hooks/useCamera.js` | `getUserMedia` and exposure control (hardware or software). |
-| `src/hooks/useDeviceTilt.js` | Roll angle from the orientation sensor (iOS permission handled). |
-| `src/hooks/useAutoCapture.js` | Fires the shutter when the score holds. |
-| `src/components/` | Grid overlay, hint banner, controls, gallery. |
-
-Hints follow what the photographer should do: if the sun sits right of its third line, the hint is "pan camera right"; if the horizon is above its target line, the hint is "tilt camera up".
-
-## Deploy
-
-**Frontend (Netlify):** connect the repo. `netlify.toml` already sets build command `npm run build`, publish dir `dist`, and a `Permissions-Policy` header that allows the camera and motion sensors.
-
-**Backend (Render):** not needed in v0.1. Add one later for saving photos, collecting "was this hint helpful?" feedback, or serving model versions. Keep inference in the browser.
+| `src/lib/person.js` | Person gate: the coach runs only with a face, or a large enough body, in frame |
+| `src/lib/features.js` | Face + pose → eye line, face size, crop point on the body, head turn, camera height, stillness |
+| `src/lib/shots.js` | Shot types (Headshot, Close-up, Half, Three-quarter, Full) with targets measured from pro photos |
+| `src/lib/framing.js` | The framing engine: a photographer's checks in order, one instruction, score, decisive moment |
+| `src/lib/analyze.js` | Frame and face-region brightness (face metering) |
+| `src/hooks/usePeople.js` | Loads and runs MediaPipe Face + Pose Landmarker from `public/mediapipe/` |
+| `src/hooks/useCamera.js` | Camera on/off, hardware or software exposure |
+| `src/hooks/useAutoCapture.js` | Fires the shutter when the score holds at the decisive moment |
+| `ml/` | uv Python workspace: people filter, framing study, skin-exposure fairness check, training (later) |
 
 ## Known limits
 
-- **Exposure:** the browser `exposureCompensation` control exists only on Chrome for Android. Elsewhere the EV slider is a software gain applied to the preview and to the saved photo (the UI labels it "preview"). Auto ISO and shutter speed would also need manual exposure mode and are not built.
-- **Tilt sensor:** portrait signs are implemented from the spec; landscape signs are a guess. Both need checking on a real phone. Desktops have no sensor, so the level line and tilt rule switch off.
-- **Detection is heuristic:** the sun is the centroid of near-white pixels and the horizon is the strongest brightness edge between rows. Hazy scenes, mountains and reflections on water can fool it. That is what the ML phase replaces.
-- No tests exist for the React layer or on-device behaviour yet, only for `src/lib`.
-
-## Roadmap
-
-1. **Now:** rule-based coach, grid, level, auto-capture (this repo).
-2. **Aesthetic scorer:** a NIMA-style CNN (MobileNetV3 backbone, trained on AVA) in TF.js; blend with the rule score and use it for auto-capture. See `ml/README.md`.
-3. **Better detection:** replace the heuristics with a small segmentation or horizon-regression model.
-4. **More genres:** animals (COCO-SSD subject box → thirds), portraits.
-5. **Backend:** feedback logging and model versioning on Render.
+- **Exposure:** hardware exposure works only on Chrome for Android. Elsewhere (iPhone Safari) the correction is applied in software to the preview and the saved photo.
+- **Thresholds are first versions** from a small set of pro photos; they will be tuned on real phones and replaced in part by a trained model.
+- **Not built yet:** burst + best frame, voice, front camera, saved gallery, the trained capture brain. See the plan.
