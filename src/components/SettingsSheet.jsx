@@ -6,8 +6,21 @@ const GRIDS = [
   { id: 'golden', label: 'Golden' },
   { id: 'off', label: 'Off' },
 ];
+const EXPRESSIONS = [
+  { id: 'smile', label: 'Smile' },
+  { id: 'natural', label: 'Natural' },
+  { id: 'off', label: 'Off' },
+];
+const CAMERA_MODES = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'manual', label: 'Manual' },
+];
+const CAMERA_SETUPS = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'handheld', label: 'Handheld' },
+  { id: 'stand', label: 'Stand' },
+];
 
-// A native switch: iPhone plays its own haptic tick when it flips; Android vibrates.
 function Toggle({ id, label, hint, checked, onChange, disabled }) {
   return (
     <label className="row toggle-row" htmlFor={id}>
@@ -32,7 +45,7 @@ function Toggle({ id, label, hint, checked, onChange, disabled }) {
   );
 }
 
-export default function SettingsSheet({ open, onClose, settings, update, voiceSupported, exposure, onEv, tiltNeedsPermission, onEnableTilt, gpu }) {
+export default function SettingsSheet({ open, onClose, settings, update, voiceSupported, exposure, onEv, tiltNeedsPermission, onEnableTilt }) {
   const ref = useRef(null);
   useEffect(() => {
     const d = ref.current;
@@ -57,37 +70,109 @@ export default function SettingsSheet({ open, onClose, settings, update, voiceSu
           </button>
         </div>
 
-        <Toggle
+        <div className="row">
+          <span className="row-text">
+            <span className="row-label">Camera mode</span>
+            <span className="row-hint">Manual turns off coaching and automatic controls</span>
+          </span>
+          <div className="seg" role="radiogroup" aria-label="Camera mode">
+            {CAMERA_MODES.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={settings.cameraMode === option.id}
+                className={settings.cameraMode === option.id ? 'on' : ''}
+                onClick={() => {
+                  haptic('tick');
+                  update({ cameraMode: option.id });
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {settings.cameraMode === 'auto' && <Toggle
           id="t-capture"
           label="Auto-capture"
           hint="Takes the photo when the frame is right and their eyes are open"
           checked={settings.autoCapture}
           onChange={(v) => update({ autoCapture: v })}
-        />
-        <Toggle
+        />}
+        {settings.cameraMode === 'auto' && <Toggle
           id="t-exposure"
           label="Auto exposure"
           hint="Meters the face and sets the light"
           checked={settings.autoExposure}
           onChange={(v) => update({ autoExposure: v })}
-        />
-        <Toggle
+        />}
+        {settings.cameraMode === 'auto' && <Toggle
           id="t-look"
           label="Auto look"
           hint="Picks the colour look from the light around you"
           checked={settings.autoLook}
           onChange={(v) => update({ autoLook: v })}
-        />
-        <Toggle
+        />}
+        {settings.cameraMode === 'auto' && <Toggle
           id="t-voice"
           label="Voice guide"
           hint={voiceSupported ? 'Says each instruction out loud' : 'This browser cannot speak'}
           checked={settings.voice && voiceSupported}
           onChange={(v) => update({ voice: v })}
           disabled={!voiceSupported}
-        />
+        />}
 
-        {!settings.autoExposure && (
+        {settings.cameraMode === 'auto' && <div className="row">
+          <span className="row-text">
+            <span className="row-label">Camera setup</span>
+            <span className="row-hint">Auto detects a fixed view; choose Stand to force subject directions</span>
+          </span>
+          <div className="seg" role="radiogroup" aria-label="Camera setup">
+            {CAMERA_SETUPS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={settings.cameraSetup === option.id}
+                className={settings.cameraSetup === option.id ? 'on' : ''}
+                onClick={() => {
+                  haptic('tick');
+                  update({ cameraSetup: option.id });
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>}
+
+        {settings.cameraMode === 'auto' && <div className="row">
+          <span className="row-text">
+            <span className="row-label">Expression</span>
+            <span className="row-hint">Smile waits briefly; Natural and Off never ask</span>
+          </span>
+          <div className="seg" role="radiogroup" aria-label="Expression">
+            {EXPRESSIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={settings.expression === option.id}
+                className={settings.expression === option.id ? 'on' : ''}
+                onClick={() => {
+                  haptic('tick');
+                  update({ expression: option.id });
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>}
+
+        {(settings.cameraMode === 'manual' || !settings.autoExposure) && (
           <label className="row ev-row" htmlFor="ev">
             <span className="row-text">
               <span className="row-label">Exposure</span>

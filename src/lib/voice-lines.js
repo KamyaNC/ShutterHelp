@@ -1,12 +1,8 @@
-// Every line the coach can say out loud, built from the same wording rules the
-// framing engine uses. A natural voice reads each one once, offline
-// (`npm run voice:lines`, then `uv run sh-voice` in ml/), and the app plays the
-// recordings. A line without a recording falls back to the phone's voice.
 import { forSelfie } from './framing.js';
+import { placedLines } from './placed.js';
 import { speakable } from './voice-pick.js';
 
 const LITTLE = ['', ' a little'];
-// Said once the camera has learned who to follow (the subject came up close).
 export const LEARNED_LINE = 'Got you. Step back for the photo';
 const JOINTS = ['shoulders', 'waist', 'knees', 'ankles'];
 
@@ -42,14 +38,12 @@ function rearLines() {
   return out;
 }
 
-/** The spoken form of every line, rear and selfie, without duplicates. */
 export function allVoiceLines() {
   const rear = rearLines();
   const selfie = rear.map((text) => forSelfie({ text }).text);
-  return [...new Set([...rear, ...selfie, LEARNED_LINE].map(speakable))];
+  return [...new Set([...rear, ...selfie, ...placedLines(), LEARNED_LINE].map(speakable))];
 }
 
-// FNV-1a, so a file name never depends on list order.
 function hash(text) {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
@@ -59,7 +53,6 @@ function hash(text) {
   return (h >>> 0).toString(36);
 }
 
-/** File-safe, stable name for a spoken line. */
 export function clipName(spoken) {
   const slug = spoken
     .toLowerCase()

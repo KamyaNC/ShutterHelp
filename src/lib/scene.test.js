@@ -20,7 +20,6 @@ function image(w, h, fn) {
 const stats = (o) => ({ r: 0.5, g: 0.5, b: 0.5, luma: 0.5, sat: 0.3, clipHigh: 0, ...o });
 
 test('the face is left out of the scene colour', () => {
-  // Grey scene with a pure red face in the middle.
   const img = image(20, 20, (x, y) => (x >= 5 && x < 15 && y >= 5 && y < 15 ? [255, 0, 0] : [128, 128, 128]));
   const s = colorStats(img, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
   assert.ok(Math.abs(s.r - s.b) < 0.01);
@@ -40,8 +39,7 @@ test('white balance corrects a blue cast, but only partly', () => {
   const s = stats({ r: 0.4, g: 0.5, b: 0.6 });
   const { wb } = sceneParams('daylight', s);
   assert.ok(wb.r > 1 && wb.b < 1);
-  const full = 0.5 / 0.4 / (0.5 / 0.6); // a full gray-world correction ratio
-  // 60% of the correction, measured in stops.
+  const full = 0.5 / 0.4 / (0.5 / 0.6);
   assert.ok(Math.abs(wb.r / wb.b - full ** 0.6) < 0.01, 'corrected 60%, not fully');
 });
 

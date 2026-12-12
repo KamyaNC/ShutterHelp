@@ -9,7 +9,6 @@ const storage = () => {
   }
 };
 
-/** @returns {[import('../lib/settings.js').DEFAULT_SETTINGS, (patch: object) => void]} */
 export function useSettings() {
   const [settings, setSettings] = useState(() => loadSettings(storage()));
   const update = useCallback((patch) => {

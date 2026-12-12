@@ -1,4 +1,3 @@
-// Logo mark: a person's head and shoulders inside viewfinder corners.
 export default function Mark({ size = 22 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="mark">

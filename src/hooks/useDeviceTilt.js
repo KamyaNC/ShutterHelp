@@ -1,11 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-// Roll angle in degrees (positive = rotated clockwise), or null when there is no sensor.
-// iOS needs an explicit permission request from a user tap.
 function rollFrom(e) {
   const angle = screen.orientation?.angle ?? window.orientation ?? 0;
   if (e.gamma == null || e.beta == null) return null;
-  // Portrait: gamma is left/right roll. Landscape: beta plays that role (sign unverified).
   if (angle === 90) return -e.beta;
   if (angle === -90 || angle === 270) return e.beta;
   return e.gamma;
@@ -17,11 +14,13 @@ export function useDeviceTilt() {
     typeof DeviceOrientationEvent.requestPermission === 'function';
   const [granted, setGranted] = useState(!needsRequest);
   const [tilt, setTilt] = useState(null);
+  const orientation = useRef(null);
 
   useEffect(() => {
     if (!granted) return undefined;
     const onOrient = (e) => {
       const r = rollFrom(e);
+      orientation.current = r == null ? null : { beta: e.beta, gamma: e.gamma };
       setTilt(r == null ? null : Math.round(r * 10) / 10);
     };
     window.addEventListener('deviceorientation', onOrient);
@@ -36,5 +35,5 @@ export function useDeviceTilt() {
     }
   }, []);
 
-  return { tilt, needsPermission: !granted, requestPermission };
+  return { tilt, orientation, needsPermission: !granted, requestPermission };
 }

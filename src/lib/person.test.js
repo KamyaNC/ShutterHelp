@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPersonGate, gateGuidance, summarizePeople, MIN_KEYPOINTS } from './person.js';
 
-// A 478-point face mesh centred at (cx, cy); eye corners placed explicitly.
 function faceMesh(cx = 0.5, cy = 0.4) {
   const pts = Array.from({ length: 478 }, (_, i) => ({
     x: cx + 0.1 * Math.cos(i),
@@ -15,7 +14,6 @@ function faceMesh(cx = 0.5, cy = 0.4) {
   return pts;
 }
 
-// 33 pose landmarks spread from `top` to `top + height`; the first `visible` are visible.
 function pose(visible, { top = 0.2, height = 0.6 } = {}) {
   return Array.from({ length: 33 }, (_, i) => ({
     x: 0.5,
@@ -24,7 +22,6 @@ function pose(visible, { top = 0.2, height = 0.6 } = {}) {
   }));
 }
 
-// What the framing engine returns for a perfectly framed shot.
 const perfectRules = {
   primary: { direction: 'ok', text: 'Perfect. Hold it' },
   hints: [],
@@ -53,7 +50,6 @@ test('a body needs at least 8 visible keypoints', () => {
 });
 
 test('a tiny body (distant figure or pose hallucinated in scenery) is not a person', () => {
-  // 33 visible points, but spanning only 10% of the frame height.
   const s = summarizePeople({}, { landmarks: [pose(33, { top: 0.6, height: 0.1 })] });
   assert.equal(s.keypoints, 33);
   assert.equal(s.isPerson, false);
@@ -74,11 +70,11 @@ test('gate needs 3 person frames in a row to turn on', () => {
 test('a single noisy frame does not turn the gate on or off', () => {
   const gate = createPersonGate();
   assert.equal(gate(true), false);
-  assert.equal(gate(false), false); // streak broken
+  assert.equal(gate(false), false);
   assert.equal(gate(true), false);
   assert.equal(gate(true), false);
   assert.equal(gate(true), true);
-  assert.equal(gate(false), true); // one miss keeps it on
+  assert.equal(gate(false), true);
   assert.equal(gate(true), true);
 });
 

@@ -3,21 +3,16 @@ import { LOOKS } from '../lib/grade.js';
 
 const ITEMS = [{ id: 'auto', name: 'Auto' }, ...LOOKS];
 
-// The looks, as a strip you slide along, like the iPhone camera's modes: whichever
-// look sits in the middle is live in the viewfinder at once, no tap needed. A glass
-// lens glides to it with a spring and stretches as it travels; the phone ticks on
-// each change. Tapping a look also works.
 export default function LookStrip({ value, autoLook, onChange }) {
   const scroller = useRef(null);
   const track = useRef(null);
   const [lens, setLens] = useState(null);
   const [moving, setMoving] = useState(false);
-  const fromScroll = useRef(false); // the change came from sliding: do not scroll back
-  const ignoreUntil = useRef(0); // a tap scrolls the strip itself; that is not sliding
+  const fromScroll = useRef(false);
+  const ignoreUntil = useRef(0);
   const current = useRef(value);
   current.current = value;
 
-  // Place the lens on the chosen look; centre it unless the person is sliding.
   useLayoutEffect(() => {
     const el = track.current?.querySelector(`[data-look="${value}"]`);
     if (!el) return undefined;
@@ -32,7 +27,6 @@ export default function LookStrip({ value, autoLook, onChange }) {
     return () => clearTimeout(t);
   }, [value]);
 
-  // Sliding: the look nearest the centre becomes the look, live.
   useEffect(() => {
     const sc = scroller.current;
     if (!sc) return undefined;

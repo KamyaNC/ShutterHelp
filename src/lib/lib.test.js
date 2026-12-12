@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeFrame, measureRegion } from './analyze.js';
 
-// Build a frame: bright sky above `horizon`, dark ground below, optional white sun.
 function frame({ w = 60, h = 60, horizon = 0.5, sun = null, sky = 180, ground = 40 }) {
   const data = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) {
@@ -34,12 +33,7 @@ test('gain brightens the measured mean', () => {
   assert.ok(analyzeFrame(f, { gain: 1.5 }).mean > analyzeFrame(f).mean);
 });
 
-
-
-
-
 test('measureRegion meters only the given box', () => {
-  // Bright sky above 0.5, dark ground below: a box in the ground reads dark.
   const f = frame({ horizon: 0.5 });
   const ground = measureRegion(f, { x: 0.2, y: 0.6, w: 0.6, h: 0.3 });
   const sky = measureRegion(f, { x: 0.2, y: 0.1, w: 0.6, h: 0.3 });

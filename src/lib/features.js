@@ -1,20 +1,10 @@
-// Turns MediaPipe face + pose landmarks into the measurements a portrait
-// photographer looks at. Pure functions; all positions are fractions of the frame
-// (x: 0 = left, y: 0 = top).
-//
-// Calibration (Unsplash Lite framing study, 110 photos with both face and pose):
-//   face height ≈ 0.98 × (shoulder line − eye line)
-//   eye line ≈ forehead + 0.32 × face height
-
-// Face-mesh points.
 const FM = { forehead: 10, chin: 152, nose: 1, cheekL: 234, cheekR: 454 };
 const EYE_PTS = [33, 133, 362, 263];
-// Pose points.
 const P = { nose: 0, eyeL: 2, eyeR: 5, shoulders: [11, 12], hips: [23, 24], knees: [25, 26], ankles: [27, 28], heels: [29, 30] };
 
-export const FACE_PER_SHOULDER_GAP = 0.98;
-export const EYES_BELOW_FOREHEAD = 0.32; // × face height
-export const HAIR_ABOVE_FOREHEAD = 0.25; // × face height, top of head above the forehead point
+const FACE_PER_SHOULDER_GAP = 0.98;
+const EYES_BELOW_FOREHEAD = 0.32;
+const HAIR_ABOVE_FOREHEAD = 0.25;
 const VIS = 0.5;
 
 const avg = (pts) => ({
@@ -28,11 +18,6 @@ const pair = (pose, [a, b]) => {
 };
 const inside = (p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
 
-/**
- * Where the bottom frame edge (y = 1) falls on the body chain
- * shoulder 0 → hip 1 → knee 2 → ankle 3. Null when the whole chain is in frame
- * or the edge is above the shoulders.
- */
 export function cropPosition(chainY) {
   for (let i = 0; i < chainY.length - 1; i++) {
     const a = chainY[i];
@@ -42,12 +27,6 @@ export function cropPosition(chainY) {
   return null;
 }
 
-/**
- * @param {object} p
- * @param {Array<{x:number,y:number}>|null} p.face 478-point face mesh, or null
- * @param {Record<string, number>|null} p.blendshapes face blendshape scores by name
- * @param {Array<{x:number,y:number,visibility?:number}>|null} p.pose 33 pose points, or null
- */
 export function buildFeatures({ face, blendshapes, pose }) {
   const f = {
     hasFace: false,
@@ -60,6 +39,7 @@ export function buildFeatures({ face, blendshapes, pose }) {
     yaw: null,
     pitchRatio: null,
     blink: null,
+    smile: null,
     shoulderY: null,
     cropPos: null,
     feetInFrame: false,
@@ -89,13 +69,14 @@ export function buildFeatures({ face, blendshapes, pose }) {
       chinY: chin.y,
       headTop: forehead.y - HAIR_ABOVE_FOREHEAD * faceH,
       faceBox: { x: minX, y: forehead.y, w: maxX - minX, h: faceH },
-      // < 0: the face turns toward the frame's left; > 0: toward the right.
       yaw: (nose.x - (cl.x + cr.x) / 2) / Math.max(1e-6, (cr.x - cl.x) / 2),
-      // Nose position between eyes (0) and chin (1); pros: middle 80% is 0.21–0.48.
       pitchRatio: (nose.y - eyes.y) / Math.max(1e-6, chin.y - eyes.y),
     });
     if (blendshapes) {
       f.blink = Math.max(blendshapes.eyeBlinkLeft ?? 0, blendshapes.eyeBlinkRight ?? 0);
+      const left = blendshapes.mouthSmileLeft;
+      const right = blendshapes.mouthSmileRight;
+      if (Number.isFinite(left) && Number.isFinite(right)) f.smile = (left + right) / 2;
     }
   }
 
@@ -110,7 +91,6 @@ export function buildFeatures({ face, blendshapes, pose }) {
     f.feetY = Math.max(...feet.map((p) => p.y));
     f.feetInFrame = P.ankles.every((i) => (pose[i].visibility ?? 0) >= VIS && inside(pose[i]));
 
-    // No usable face (far away or turned): estimate the head from the body.
     if (!f.hasFace) {
       const el = pose[P.eyeL];
       const er = pose[P.eyeR];
@@ -135,13 +115,78 @@ export function buildFeatures({ face, blendshapes, pose }) {
   return f;
 }
 
-// Fields smoothed between frames so hints do not flicker.
+export function createSmileMeter({ windowMs = 1000, threshold = 0.14, holdMs = 300 } = {}) {
+  const samples = [];
+  let smilingSince = null;
+  return function update(score, t) {
+    if (!Number.isFinite(score)) {
+      samples.length = 0;
+      smilingSince = null;
+      return { smiling: false, delta: 0 };
+    }
+    samples.push({ score, t });
+    while (samples.length && t - samples[0].t > windowMs) samples.shift();
+    const sorted = samples.map((s) => s.score).sort((a, b) => a - b);
+    const baseline = sorted[Math.floor((sorted.length - 1) * 0.2)] ?? score;
+    const delta = Math.max(0, score - baseline);
+    if (samples.length < 3 || delta < threshold) smilingSince = null;
+    else if (smilingSince == null) smilingSince = t;
+    return { smiling: smilingSince != null && t - smilingSince >= holdMs, delta };
+  };
+}
+
+export function createCameraStabilityMeter({ stableMs = 1500, pixelDelta = 16, stillFraction = 0.82, sampleStep = 3 } = {}) {
+  let previous = null;
+  let stableSince = null;
+  let width = 0;
+  let height = 0;
+  return function update(image, personBox, t) {
+    if (!image?.data || !image.width || !image.height) {
+      previous = null;
+      stableSince = null;
+      return false;
+    }
+    const { data, width: w, height: h } = image;
+    if (!previous || width !== w || height !== h) {
+      previous = new Uint8ClampedArray(data);
+      width = w;
+      height = h;
+      stableSince = null;
+      return false;
+    }
+    const box = personBox
+      ? {
+          x0: Math.max(0, Math.floor((personBox.x - personBox.w * 0.12) * w)),
+          x1: Math.min(w, Math.ceil((personBox.x + personBox.w * 1.12) * w)),
+          y0: Math.max(0, Math.floor((personBox.y - personBox.h * 0.12) * h)),
+          y1: Math.min(h, Math.ceil((personBox.y + personBox.h * 1.12) * h)),
+        }
+      : null;
+    let same = 0;
+    let total = 0;
+    for (let y = 0; y < h; y += sampleStep) {
+      for (let x = 0; x < w; x += sampleStep) {
+        if (box && x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1) continue;
+        const i = (y * w + x) * 4;
+        const oldLuma = (previous[i] * 3 + previous[i + 1] * 6 + previous[i + 2]) / 10;
+        const newLuma = (data[i] * 3 + data[i + 1] * 6 + data[i + 2]) / 10;
+        if (Math.abs(newLuma - oldLuma) <= pixelDelta) same++;
+        total++;
+      }
+    }
+    previous.set(data);
+    const fixed = total >= 250 && same / total >= stillFraction;
+    if (fixed) {
+      if (stableSince == null) stableSince = t;
+    } else {
+      stableSince = null;
+    }
+    return stableSince != null && t - stableSince >= stableMs;
+  };
+}
+
 const SMOOTHED = ['faceH', 'foreheadY', 'chinY', 'headTop', 'yaw', 'pitchRatio', 'shoulderY', 'cropPos', 'feetY', 'span'];
 
-/**
- * Exponential smoothing of the numeric features. Resets when a value appears or
- * disappears, so a new subject is not blended with the last one.
- */
 export function createSmoother(alpha = 0.45) {
   let prev = null;
   const mix = (a, b) => (a == null || b == null ? b : a + alpha * (b - a));
@@ -163,10 +208,6 @@ export function createSmoother(alpha = 0.45) {
   };
 }
 
-/**
- * Subject stillness: how far the eye line moved, as a fraction of the frame, per
- * 100 ms, averaged over the recent history. Keep `history` short (≈ 0.5 s).
- */
 export function createMotionMeter(windowMs = 500) {
   const hist = [];
   return function update(eyes, t) {

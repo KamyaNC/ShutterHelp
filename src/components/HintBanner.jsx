@@ -1,6 +1,3 @@
-// Guidance drawn like a real viewfinder: an arrow on the edge of the frame that points
-// the way to move, and a readout strip along the bottom with a lamp and score ticks.
-
 const ROTATIONS = { right: 0, down: 90, left: 180, up: 270 };
 
 function EdgeArrow({ direction }) {
@@ -29,7 +26,6 @@ function TurnArrow({ direction }) {
   );
 }
 
-// Arrows drawn on the camera view.
 export default function HintArrows({ guidance }) {
   if (!guidance) return null;
   const { primary } = guidance;

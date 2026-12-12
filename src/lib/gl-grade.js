@@ -1,7 +1,3 @@
-// GPU grading: draws a video (or canvas) through the look's 3D LUT with WebGL2.
-// One instance renders the live preview; a second, offscreen one renders the saved
-// photo at full resolution, so the preview and the photo use the exact same LUT.
-
 const VERT = `#version 300 es
 out vec2 v_uv;
 void main() {
@@ -35,12 +31,6 @@ function compile(gl, type, src) {
   return s;
 }
 
-/**
- * @param {HTMLCanvasElement} canvas
- * @returns {{supported: boolean, setLut(lut: Uint8Array, size: number): void,
- *   draw(source: HTMLVideoElement|HTMLCanvasElement, opts?: {mirror?: boolean}): boolean,
- *   toBlob(source: HTMLCanvasElement, opts?: {mirror?: boolean, quality?: number}): Promise<Blob>}}
- */
 export function createGradeRenderer(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
   if (!gl) return { supported: false, setLut() {}, draw: () => false, toBlob: () => Promise.reject(new Error('no webgl2')) };

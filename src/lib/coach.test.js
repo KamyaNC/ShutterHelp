@@ -47,9 +47,9 @@ test('a hint is spoken once it has lasted, and only once', () => {
 test('the same words are not repeated within 3 s', () => {
   const p = createSpeechPolicy();
   p(back, 0);
-  p(back, SPEAK_AFTER_MS); // spoken
+  p(back, SPEAK_AFTER_MS);
   p(up, 1000);
-  p(up, 1000 + SPEAK_AFTER_MS); // spoken
+  p(up, 1000 + SPEAK_AFTER_MS);
   p(back, 1600);
   assert.equal(p(back, 1600 + SPEAK_AFTER_MS), null, 'too soon to repeat');
   assert.equal(p(back, SPEAK_AFTER_MS + REPEAT_AFTER_MS), 'Step back');
@@ -64,7 +64,6 @@ test('"No person in frame" and waiting states are never spoken', () => {
   assert.equal(p(wait, 9000), null);
 });
 
-// A checkerboard is sharp; a flat grey image has no edges.
 function image(w, h, fn) {
   const data = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) {
@@ -89,7 +88,7 @@ test('sharpness is higher for an edgy image than a flat or blurred one', () => {
 test('best frame: open eyes beat sharpness, then the sharpest wins', () => {
   assert.equal(
     pickBest([
-      { sharpness: 900, blink: 0.9 }, // sharpest, but blinking
+      { sharpness: 900, blink: 0.9 },
       { sharpness: 300, blink: 0.1 },
       { sharpness: 500, blink: 0.2 },
     ]),

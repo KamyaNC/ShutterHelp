@@ -1,7 +1,3 @@
-// Getting a photo into the phone's Photos. A website cannot write there directly;
-// the share sheet is the shortest path ("Save Image" on iPhone, "Save" / Photos on
-// Android). Where the share sheet cannot take files, the photo downloads instead.
-
 const pad = (n) => String(n).padStart(2, '0');
 
 export function photoName(d = new Date()) {
@@ -19,9 +15,6 @@ function browserDownload(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-/**
- * @returns {Promise<'shared'|'downloaded'|'cancelled'>}
- */
 export async function savePhoto(
   blob,
   name,
@@ -34,7 +27,6 @@ export async function savePhoto(
       return 'shared';
     } catch (e) {
       if (e?.name === 'AbortError') return 'cancelled';
-      // Share failed for another reason (e.g. not allowed here): fall back to a download.
     }
   }
   download(blob, name);
