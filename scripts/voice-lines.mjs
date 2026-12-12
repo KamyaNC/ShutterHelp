@@ -1,4 +1,3 @@
-// Writes every spoken line and its clip name for the offline voice recorder.
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { allVoiceLines, clipName } from '../src/lib/voice-lines.js';
 
