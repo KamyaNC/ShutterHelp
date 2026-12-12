@@ -1,4 +1,3 @@
-// Last photo, shutter, camera switch: where the thumb already is.
 const R = 44;
 const C = 2 * Math.PI * R;
 

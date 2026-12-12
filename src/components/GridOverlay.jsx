@@ -1,6 +1,3 @@
-// Viewfinder overlay: composition grid, where the eyes should go (from the framing
-// engine), where they are (from MediaPipe), who the subject is, and the phone's level.
-
 const GRID_LINES = {
   thirds: [100 / 3, (100 * 2) / 3],
   golden: [38.2, 61.8],
@@ -21,14 +18,12 @@ export default function GridOverlay({ grid, guides, people, tilt }) {
             <line key={`v${p}`} x1={p} y1="0" x2={p} y2="100" className="grid-line" />,
             <line key={`h${p}`} x1="0" y1={p} x2="100" y2={p} className="grid-line" />,
           ])}
-        {/* Where the eyes should sit for this shot type. */}
         {band && (
           <rect x="0" y={band[0] * 100} width="100" height={(band[1] - band[0]) * 100} className="eye-band" />
         )}
         {targetX != null && (
           <line x1={targetX * 100} y1="0" x2={targetX * 100} y2="100" className="target-line" />
         )}
-        {/* Everyone else in frame: faint, so you can see who you could tap to lock. */}
         {people?.faces
           ?.filter((_, i) => i !== people.subject)
           .map((f) => (
@@ -41,7 +36,6 @@ export default function GridOverlay({ grid, guides, people, tilt }) {
               className="face-other"
             />
           ))}
-        {/* The subject: the person the camera is shooting. Amber once you tapped them. */}
         {face && (
           <rect
             x={face.box.x * 100}

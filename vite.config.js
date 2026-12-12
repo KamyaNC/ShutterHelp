@@ -1,11 +1,30 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
-// Phones only allow camera access over HTTPS (localhost is exempt).
-// `npm run dev:https` serves a self-signed cert so you can test on a phone over your LAN.
+function detectorFiles() {
+  const dir = new URL('./public/mediapipe/', import.meta.url);
+  const names = ['wasm/vision_wasm_internal.wasm', 'face_landmarker.task', 'pose_landmarker_lite.task'];
+  return Object.fromEntries(
+    names.map((name) => {
+      const bytes = readFileSync(new URL(name, dir));
+      const gz = new URL(`${name}.gz.bin`, dir);
+      return [
+        name,
+        {
+          v: createHash('sha256').update(bytes).digest('hex').slice(0, 12),
+          size: bytes.length,
+          gz: existsSync(gz) ? statSync(gz).size : 0,
+        },
+      ];
+    }),
+  );
+}
+
 export default defineConfig({
   plugins: [react(), ...(process.env.HTTPS ? [basicSsl()] : [])],
-  // `npm run tunnel` serves the dev server through a temporary Cloudflare URL.
+  define: { __DETECTOR_FILES__: JSON.stringify(detectorFiles()) },
   server: { allowedHosts: ['.trycloudflare.com'] },
 });

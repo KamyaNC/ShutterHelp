@@ -1,9 +1,3 @@
-"""Record every coach line with a natural voice (Kokoro-82M, Apache-2.0), offline.
-
-Reads data/derived/voice_lines.json (from `npm run voice:lines`) and writes
-public/voice/<name>.mp3 plus public/voice/manifest.json for the app.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -27,7 +21,6 @@ def synth(pipeline, text: str, voice: str, speed: float) -> np.ndarray:
 
 
 def encode(wav: Path, mp3: Path) -> None:
-    # Trim silence at both ends, even out loudness, small mono MP3 every browser plays.
     filt = (
         "silenceremove=start_periods=1:start_threshold=-50dB,"
         "areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse,"
@@ -41,14 +34,14 @@ def encode(wav: Path, mp3: Path) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser()
     ap.add_argument("--voice", default="af_heart", help="Kokoro voice id (af_heart is the warmest)")
     ap.add_argument("--speed", type=float, default=0.95)
     ap.add_argument("--only", nargs="*", help="record only these texts (for previews)")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args()
 
-    from kokoro import KPipeline  # heavy import; only when recording
+    from kokoro import KPipeline
 
     lines = json.loads(LINES.read_text())
     if args.only:

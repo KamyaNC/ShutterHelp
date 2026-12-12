@@ -39,7 +39,7 @@ camera ─► MediaPipe face + pose ─► person gate ─► measurements ─�
 | `src/lib/shots.js` | Shot types (Headshot, Close-up, Half, Three-quarter, Full) with targets measured from pro photos |
 | `src/lib/framing.js` | The framing engine: a photographer's checks in order, one instruction, score, decisive moment |
 | `src/lib/analyze.js` | Frame and face-region brightness (face metering) |
-| `src/hooks/usePeople.js` | Loads and runs MediaPipe Face + Pose Landmarker from `public/mediapipe/` |
+| `src/lib/people-engine.js`, `src/hooks/usePeople.js` | Load (on app open) and run MediaPipe Face + Pose Landmarker from `public/mediapipe/` |
 | `src/hooks/useCamera.js` | Camera on/off, hardware or software exposure |
 | `src/hooks/useAutoCapture.js` | Fires the shutter when the score holds at the decisive moment |
 | `ml/` | uv Python workspace: people filter, framing study, skin-exposure fairness check, training (later) |

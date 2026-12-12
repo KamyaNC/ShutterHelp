@@ -1,28 +1,11 @@
-// Person gate: the coach only runs when a real human is in frame.
-// Pure functions over MediaPipe results, so they can be unit-tested without a camera.
-//
-// Rule: a face with confidence ≥ 0.7, OR a body (pose confidence ≥ 0.7) with ≥ 8
-// keypoints at visibility ≥ 0.5 that spans ≥ 25% of the frame height, seen for
-// 3 frames in a row. Anything else (sunsets, landscapes, pets, empty rooms)
-// keeps guidance, scoring and auto-capture off.
-//
-// The body-size and pose-confidence conditions are stricter than PRODUCT_PLAN.md §5:
-// with the plan's rule, 7 of 100 people-free sunset/landscape photos passed as a
-// "person" (the pose model hallucinates bodies in snow, waves and trees). With
-// these conditions it was 0/100, and 0 on a fresh set of 300. Keep in sync with
-// ml/src/shutterml/people.py.
-
-// The face confidence threshold is applied inside the detector
-// (minFaceDetectionConfidence), so any face it returns has passed it.
 export const FACE_MIN_CONFIDENCE = 0.7;
-export const KEYPOINT_MIN_VISIBILITY = 0.5;
+const KEYPOINT_MIN_VISIBILITY = 0.5;
 export const MIN_KEYPOINTS = 8;
 export const POSE_MIN_CONFIDENCE = 0.7;
-export const MIN_BODY_HEIGHT = 0.25; // fraction of the frame height
-export const FRAMES_TO_ACTIVATE = 3;
-export const FRAMES_TO_DEACTIVATE = 3;
+const MIN_BODY_HEIGHT = 0.25;
+const FRAMES_TO_ACTIVATE = 3;
+const FRAMES_TO_DEACTIVATE = 3;
 
-// Outer eye corners and inner eye corners of the 478-point face mesh.
 const LEFT_EYE = [33, 133];
 const RIGHT_EYE = [362, 263];
 
@@ -57,15 +40,6 @@ function describeFace(landmarks) {
   };
 }
 
-/**
- * Summarise one frame's detections for the subject.
- * In a group, `faceIndex` / `poseIndex` name the locked subject (see subject.js);
- * `faceIndex: null` means the subject is hidden this frame, so no face is used even
- * if someone else is visible. Without options the first face and body are used.
- * @param {{faceLandmarks?: Array<Array<{x:number,y:number}>>}} faceResult FaceLandmarker result
- * @param {{landmarks?: Array<Array<{x:number,y:number,visibility?:number}>>}} poseResult PoseLandmarker result
- * @param {{faceIndex?: number|null, poseIndex?: number|null}} [choice]
- */
 export function summarizePeople(faceResult, poseResult, choice = {}) {
   const faceList = faceResult?.faceLandmarks ?? [];
   const poses = poseResult?.landmarks ?? [];
@@ -92,7 +66,7 @@ export function summarizePeople(faceResult, poseResult, choice = {}) {
   return {
     isPerson: face != null || body,
     faceCount: faceList.length,
-    faces, // every face this frame (box, eyes), for the overlay and tap-to-lock
+    faces,
     subject: face ? fi : null,
     face,
     keypoints,
@@ -103,10 +77,6 @@ export function summarizePeople(faceResult, poseResult, choice = {}) {
   };
 }
 
-/**
- * Debounces the per-frame decision so one noisy frame can't switch the coach on.
- * Returns update(isPerson) → whether the coach is active.
- */
 export function createPersonGate({ on = FRAMES_TO_ACTIVATE, off = FRAMES_TO_DEACTIVATE } = {}) {
   let active = false;
   let streak = 0;
@@ -122,23 +92,16 @@ export function createPersonGate({ on = FRAMES_TO_ACTIVATE, off = FRAMES_TO_DEAC
 }
 
 const PAUSED_TEXT = {
-  loading: 'Loading person detector…',
-  error: 'Person detector unavailable',
+  loading: 'Preparing person detector…',
+  error: 'Detector failed. Try reopening the camera',
   none: 'No person in frame',
 };
 
-/**
- * Applies the gate to rule guidance. Without an active person, nothing is
- * coached: no hints, score 0 (so auto-capture can't fire) and no exposure nudges.
- * @param {object} guidance output of evaluate()
- * @param {{active: boolean, status: 'loading'|'ready'|'error'}} gate
- */
 export function gateGuidance(guidance, { active, status }) {
   if (status === 'ready' && active) return { ...guidance, person: true };
-  // No person: nothing to coach, nothing to capture.
   const reason = status === 'ready' ? 'none' : status;
   return {
-    primary: { direction: 'noperson', text: PAUSED_TEXT[reason] ?? PAUSED_TEXT.none },
+    primary: { direction: status === 'loading' ? 'loading' : 'noperson', text: PAUSED_TEXT[reason] ?? PAUSED_TEXT.none },
     hints: [],
     score: 0,
     evDelta: 0,

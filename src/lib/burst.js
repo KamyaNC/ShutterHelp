@@ -1,17 +1,8 @@
-// Burst + best frame: at the decisive moment take several frames and keep the one
-// a photographer would keep — eyes open first, then the sharpest face.
-// Pure functions; the browser side lives in capture.js.
-
 export const BURST_FRAMES = 5;
 export const BURST_GAP_MS = 80;
 
 const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-/**
- * Sharpness as the variance of the Laplacian (a standard focus measure): blur and
- * motion smear remove fine edges, so the variance drops.
- * @param {{data: Uint8ClampedArray, width: number, height: number}} image RGBA pixels
- */
 export function sharpness({ data, width, height }) {
   if (width < 3 || height < 3) return 0;
   const g = new Float32Array(width * height);
@@ -32,19 +23,14 @@ export function sharpness({ data, width, height }) {
   return sumSq / n - mean * mean;
 }
 
-/**
- * @param {Array<{sharpness: number, blink: number|null}>} frames
- * @param {number} blinkClosed blink score at or above which eyes count as closed
- * @returns {number} index of the frame to keep
- */
-export function pickBest(frames, blinkClosed = 0.5) {
+export function pickBest(frames, blinkClosed = 0.5, expression = 'natural') {
   let best = 0;
   let bestKey = null;
   frames.forEach((f, i) => {
     const open = f.blink == null || f.blink < blinkClosed ? 1 : 0;
-    // Open eyes beat any sharpness; among equals, the sharpest wins, then the less blinky.
-    const key = [open, f.sharpness, -(f.blink ?? 0)];
-    if (!bestKey || key[0] > bestKey[0] || (key[0] === bestKey[0] && (key[1] > bestKey[1] || (key[1] === bestKey[1] && key[2] > bestKey[2])))) {
+    const smile = expression === 'smile' ? (f.smile ?? 0) : 0;
+    const key = [open, smile, f.sharpness, -(f.blink ?? 0)];
+    if (!bestKey || key.some((value, index) => value !== bestKey[index] && value > bestKey[index] && key.slice(0, index).every((prior, priorIndex) => prior === bestKey[priorIndex]))) {
       best = i;
       bestKey = key;
     }

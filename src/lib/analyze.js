@@ -1,11 +1,5 @@
-// Pure frame analysis on a small ImageData. No DOM access, so it is unit-testable.
-
 const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-/**
- * @param {{data: Uint8ClampedArray, width: number, height: number}} image
- * @param {{gain?: number}} opts software gain applied before measuring
- */
 export function analyzeFrame(image, { gain = 1 } = {}) {
   const { data, width, height } = image;
   const n = width * height;
@@ -37,7 +31,6 @@ export function analyzeFrame(image, { gain = 1 } = {}) {
     sum += rowSum;
   }
 
-  // Horizon: the row pair with the strongest brightness drop, ignoring the outer edges.
   let best = 0;
   let bestRow = Math.floor(height / 2);
   const margin = Math.max(1, Math.floor(height * 0.05));
@@ -49,7 +42,6 @@ export function analyzeFrame(image, { gain = 1 } = {}) {
     }
   }
 
-  // The sun is a small, compact bright blob; a huge white area is just overexposure.
   const sunFrac = sunCount / n;
   const sunFound = sunCount >= 3 && sunFrac < 0.08;
 
@@ -65,11 +57,6 @@ export function analyzeFrame(image, { gain = 1 } = {}) {
   };
 }
 
-/**
- * Face metering: brightness of a region (fractions of the frame), e.g. the skin
- * between the eyes and the chin. Photographers expose for the face, not the frame.
- * @returns {{mean:number, clipHigh:number, clipLow:number} | null}
- */
 export function measureRegion(image, box, { gain = 1 } = {}) {
   const { data, width, height } = image;
   const x0 = Math.max(0, Math.floor(box.x * width));
@@ -94,7 +81,6 @@ export function measureRegion(image, box, { gain = 1 } = {}) {
   return { mean: sum / n / 255, clipHigh: high / n, clipLow: low / n };
 }
 
-/** The skin area used for face metering: cheeks and nose, between the eyes and the chin. */
 export function skinBox(features) {
   if (!features?.hasFace) return null;
   const { faceBox, eyes, chinY } = features;

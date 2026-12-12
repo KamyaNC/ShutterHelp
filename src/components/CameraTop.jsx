@@ -9,7 +9,6 @@ const SCENE_NAMES = {
   backlit: 'Backlit',
 };
 
-// The top of the viewfinder: close, the shot type, what light the camera reads, settings.
 export default function CameraTop({ onBack, shotId, onShot, scene, onSettings }) {
   return (
     <header className="cam-top">

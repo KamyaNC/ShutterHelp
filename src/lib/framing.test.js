@@ -4,7 +4,6 @@ import { buildFeatures, cropPosition, createSmoother, createMotionMeter } from '
 import { SHOTS, pickShot, resolveShot } from './shots.js';
 import { evaluatePortrait, BLINK_CLOSED, forSelfie } from './framing.js';
 
-// A face mesh: eyes at (cx, eyeY), face height h, head turn `yaw` (−1…1).
 function face({ cx = 0.5, eyeY = 0.35, h = 0.21, yaw = 0, pitch = 0.36 } = {}) {
   const forehead = eyeY - 0.32 * h;
   const chin = forehead + h;
@@ -22,7 +21,6 @@ function face({ cx = 0.5, eyeY = 0.35, h = 0.21, yaw = 0, pitch = 0.36 } = {}) {
   return pts;
 }
 
-// 33 pose points with the shoulder/hip/knee/ankle chain at the given heights.
 function pose({ shoulder = 0.5, hip = 0.85, knee = 1.2, ankle = 1.55, eyes = null, vis = 0.9 } = {}) {
   const p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.1 }));
   const set = (i, y) => (p[i] = { x: 0.5, y, visibility: y <= 1 ? vis : 0.2 });
@@ -79,7 +77,6 @@ test('a frontal face right of centre → pan right', () => {
 });
 
 test('a face turned to the left gets space on the left', () => {
-  // Centred but looking left: the face should sit right of centre.
   const g = run({ face: face({ cx: 0.5, yaw: -0.9 }) });
   assert.equal(g.primary.direction, 'left');
   assert.match(g.primary.text, /space where they look/);
@@ -87,7 +84,6 @@ test('a face turned to the left gets space on the left', () => {
 });
 
 test('a half-body frame that cuts at the knees asks to move', () => {
-  // Bottom edge exactly at the knees (crop position 2.0).
   const g = run({ face: face({ h: 0.17, eyeY: 0.33 }), pose: pose({ shoulder: 0.5, hip: 0.75, knee: 1.0, ankle: 1.3 }) }, { shot: 'half' });
   assert.equal(g.primary.check, 'crop');
   assert.match(g.primary.text, /knees/);
@@ -164,7 +160,6 @@ test('motion meter reports eye movement per 100 ms', () => {
 });
 
 test('well-exposed darker skin is left alone (fairness)', () => {
-  // FairFace: Black faces have a median skin brightness of 0.32 and a 10th percentile of 0.18.
   for (const mean of [0.18, 0.22, 0.32]) {
     assert.equal(run({ face: face() }, { faceMeter: { mean, clipHigh: 0 } }).evDelta, 0, `mean ${mean}`);
   }

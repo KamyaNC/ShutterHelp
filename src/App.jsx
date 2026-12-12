@@ -11,14 +11,14 @@ import { BURST_FRAMES, BURST_GAP_MS, pickBest, sharpness } from './lib/burst.js'
 import { createHintStabilizer, createSpeechPolicy } from './lib/coach.js';
 import { createPersonGate, gateGuidance, summarizePeople } from './lib/person.js';
 import { createSubjectLock, poseForFace } from './lib/subject.js';
-import { makeSignature, similarity } from './lib/signature.js';
+import { makeSignature } from './lib/signature.js';
 
-const DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
 import { createEnroller } from './lib/enrol.js';
 import { LEARNED_LINE } from './lib/voice-lines.js';
-import { buildFeatures, createMotionMeter, createSmoother } from './lib/features.js';
+import { buildFeatures, createCameraStabilityMeter, createMotionMeter, createSmileMeter, createSmoother } from './lib/features.js';
 import { orientationOf, resolveShot } from './lib/shots.js';
 import { evaluatePortrait } from './lib/framing.js';
+import { createPlacement, createSetupCoach, createSteadySensor, MOVING_TEXT, STEADY_LINE } from './lib/placed.js';
 import { colorStats, classifyScene, sceneParams, createSceneTracker } from './lib/scene.js';
 import { buildLut, gradeParams } from './lib/grade.js';
 import { applyLut } from './lib/lut-apply.js';
@@ -35,46 +35,62 @@ import ShutterRow from './components/ShutterRow.jsx';
 import SettingsSheet from './components/SettingsSheet.jsx';
 import Viewer from './components/Viewer.jsx';
 
-const ANALYSIS_WIDTH = 160; // frames are downscaled to this width for metering
-const ANALYSIS_INTERVAL_MS = 100; // ~10 analyses per second
-const EXPOSURE_STEP_MS = 400; // auto exposure moves one step at most this often
-const EXPOSURE_SETTLE_MS = 300; // the shutter waits this long after an exposure change
+const ANALYSIS_WIDTH = 160;
+const ANALYSIS_INTERVAL_MS = 100;
+const EXPOSURE_STEP_MS = 400;
+const STEADY_PAUSE_MS = 2500;
+const STEADY_REPEAT_MS = 8000;
+const EXPOSURE_SETTLE_MS = 300;
 const LUT_SIZE = 33;
-const LUT_REBUILD_MS = 400; // white balance drifts slowly; rebuild the look at most this often
-const WB_DRIFT = 0.02; // …and only when the balance moved this much
+const LUT_REBUILD_MS = 400;
+const WB_DRIFT = 0.02;
+
+function detectedPersonBox(pose, faceBox) {
+  const points = pose?.filter((p) => (p.visibility ?? 0) >= 0.35 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) ?? [];
+  if (points.length < 4) return faceBox;
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
 
 export default function App() {
   const camera = useCamera();
-  const { tilt, needsPermission, requestPermission } = useDeviceTilt();
+  const { tilt, orientation: orientationRef, needsPermission, requestPermission } = useDeviceTilt();
   const [settings, update] = useSettings();
 
   const [people, setPeople] = useState(null);
   const [guidance, setGuidance] = useState(null);
   const [scene, setScene] = useState({ kind: null, look: 'natural' });
   const [photos, setPhotos] = useState([]);
-  const [viewing, setViewing] = useState(null); // index into photos, or null
+  const [viewing, setViewing] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [flash, setFlash] = useState(false);
   const [gpu, setGpu] = useState(true);
-  // "This is my subject": progress while learning a person, and whether one is followed.
   const [learning, setLearning] = useState(0);
   const [following, setFollowing] = useState(false);
   const forgetRef = useRef(false);
 
   const live = camera.status === 'live';
-  // The camera is off while you look at photos: no detection, no voice, no light.
   const running = live && !camera.paused;
   const selfie = camera.facing === 'user';
-  const detector = usePeople(live);
+  const detector = usePeople(live && settings.cameraMode === 'auto', { preload: settings.cameraMode === 'auto' });
   const voice = useVoice(settings.voice);
-  const look = settings.autoLook ? scene.look : settings.look;
+  const manual = settings.cameraMode === 'manual';
+  const look = !manual && settings.autoLook ? scene.look : settings.look;
 
-  // What the burst needs from the live analysis: where the face is, are the eyes open.
-  const liveFace = useRef({ faceBox: null, blink: null });
-  // A tap on a person in the viewfinder, waiting for the next analysis to lock onto them.
+  useEffect(() => {
+    if (!manual) return;
+    setGuidance(null);
+    setPeople(null);
+    setLearning(0);
+    setFollowing(false);
+    liveFace.current = { faceBox: null, blink: null, smile: null };
+    voice.stop();
+  }, [manual, voice.stop]);
+
+  const liveFace = useRef({ faceBox: null, blink: null, smile: null });
   const pendingTap = useRef(null);
 
-  // ---- The look: one LUT, applied by the GPU to the preview and to the photo. ----
   const previewRef = useRef(null);
   const renderers = useRef(null);
   const lutRef = useRef(null);
@@ -102,13 +118,12 @@ export default function App() {
     const photo = createGradeRenderer(document.createElement('canvas'));
     renderers.current = { preview, photo };
     setGpu(preview.supported && photo.supported);
-    lastLut.current = { at: 0, look: null, wb: null, lift: null }; // force the first bake
+    lastLut.current = { at: 0, look: null, wb: null, lift: null };
     rebuildLut(look);
   }, [rebuildLut, look]);
 
   useEffect(() => rebuildLut(look), [look, rebuildLut]);
 
-  // Draw every frame through the look (the analysis below reads the raw video).
   useEffect(() => {
     if (!running || !gpu) return undefined;
     const video = camera.videoRef.current;
@@ -121,13 +136,11 @@ export default function App() {
     return () => cancelAnimationFrame(raf);
   }, [running, gpu, selfie, camera.videoRef]);
 
-  // The time of the last exposure change, so the shutter can wait for it to settle.
   const lastEvChange = useRef(0);
   useEffect(() => {
     lastEvChange.current = performance.now();
   }, [camera.exposure.value]);
 
-  // The analysis loop reads these through a ref so it never needs to restart.
   const latest = useRef({});
   latest.current = {
     tilt,
@@ -140,11 +153,12 @@ export default function App() {
     selfie,
     look,
     scene,
+    expression: settings.expression,
+    cameraSetup: settings.cameraSetup,
   };
 
-  // Analysis loop: read the light, find the person, measure the portrait, decide the one instruction.
   useEffect(() => {
-    if (!running) return undefined;
+    if (!running || settings.cameraMode === 'manual') return undefined;
     const video = camera.videoRef.current;
     const w = ANALYSIS_WIDTH;
     const h = Math.max(1, Math.round((w * (video.videoHeight || 9)) / (video.videoWidth || 16)));
@@ -153,27 +167,58 @@ export default function App() {
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    // People only: the coach stays off until a person is seen for several frames.
     const personGate = createPersonGate();
     const smooth = createSmoother();
     const motionMeter = createMotionMeter();
+    const cameraStability = createCameraStabilityMeter({ stableMs: 3000, pixelDelta: 10, stillFraction: 0.92 });
+    const steadySensor = createSteadySensor();
+    const placement = createPlacement();
+    const setupCoach = createSetupCoach();
+    let standOptions = { swapSide: false, acceptSetup: false };
+    let lastSteadyAt = -Infinity;
+    let steadyPauseUntil = 0;
+    const smileMeter = createSmileMeter();
     const stabilize = createHintStabilizer();
     const speech = createSpeechPolicy();
     const sceneTrack = createSceneTracker();
-    // In a crowd, pick one person and stay with them (tap someone to switch).
     const lock = createSubjectLock();
     const enroller = createEnroller();
-    setFollowing(false); // a new camera session starts without a learned person
+    setFollowing(false);
     setLearning(0);
     let wasLearning = false;
-    let quietUntil = 0; // let "Got you…" finish before the next instruction
+    let quietUntil = 0;
+    let smilePromptAt = null;
+    let smilePromptDone = false;
     let lastFace = null;
-    // Show one steady instruction, and speak it once it has clearly settled.
     const publish = (g, t) => {
       const primary = stabilize(g.primary, t);
-      const words = speech(primary, t);
-      if (words && t >= quietUntil) latest.current.say(words);
+      const words = t >= quietUntil && !steadySensor.settling() ? speech(primary, t) : null;
+      if (words) {
+        const speaking = latest.current.say(words);
+        if (words === 'Lovely. Now smile') {
+          smilePromptDone = false;
+          Promise.resolve(speaking).then(() => {
+            smilePromptDone = true;
+          });
+        }
+      }
       setGuidance({ ...g, primary });
+    };
+
+    const placeUpdate = (imageStable, t) => {
+      const sensor = steadySensor(orientationRef.current, t);
+      const { phase, justPlaced } = placement({ sensor, image: imageStable, setup: latest.current.cameraSetup }, t);
+      if (phase !== 'placed' || justPlaced) {
+        setupCoach.reset();
+        standOptions = { swapSide: false, acceptSetup: false };
+      }
+      if (justPlaced && t - lastSteadyAt >= STEADY_REPEAT_MS) {
+        lastSteadyAt = t;
+        steadyPauseUntil = t + STEADY_PAUSE_MS;
+        quietUntil = steadyPauseUntil;
+        latest.current.say(STEADY_LINE);
+      }
+      return phase;
     };
 
     let raf;
@@ -182,20 +227,18 @@ export default function App() {
       raf = requestAnimationFrame(tick);
       if (t - last < ANALYSIS_INTERVAL_MS || video.readyState < 2) return;
       last = t;
-      const { gain, tilt: roll, shotId, detectorStatus, detect, selfie: mirrored } = latest.current;
+      const { gain, tilt: roll, shotId, detectorStatus, detect, selfie: mirrored, expression } = latest.current;
       ctx.drawImage(video, 0, 0, w, h);
       const pixels = ctx.getImageData(0, 0, w, h);
       const raw = detectorStatus === 'ready' ? detect(video, t) : null;
       let found = null;
       if (raw) {
         const { faces: boxes } = summarizePeople(raw.face, raw.pose, { faceIndex: null, poseIndex: null });
-        // Each face's appearance (hair, skin, clothes, proportions) to recognise our person.
         const faces = boxes.map((f, i) => ({ ...f, signature: makeSignature(pixels, f.box, raw.face.faceLandmarks[i]) }));
         if (forgetRef.current) {
           forgetRef.current = false;
           lock.clearTarget();
         }
-        // Back camera: the subject walks up close and holds 2 s → follow them.
         if (!mirrored) {
           const e = enroller.update(faces, t);
           if (e.state === 'learning' || wasLearning) setLearning(e.state === 'learning' ? e.progress : 0);
@@ -208,8 +251,7 @@ export default function App() {
             quietUntil = t + 2500;
           }
           if (e.state === 'learning') {
-            // Up close on purpose: no "step back" coaching while the camera learns them.
-            liveFace.current = { faceBox: null, blink: null };
+            liveFace.current = { faceBox: null, blink: null, smile: null };
             publish(
               {
                 primary: { direction: 'wait', text: 'Hold still. Learning who to follow' },
@@ -230,12 +272,6 @@ export default function App() {
           pendingTap.current = null;
         }
         const faceIndex = lock.update(faces, t);
-        if (DEBUG) {
-          window.__shDebug = {
-            faces: faces.map((f) => ({ x: +f.box.x.toFixed(2), h: +f.box.h.toFixed(2), sim: lock.target ? +similarity(lock.target, f.signature).toFixed(3) : null })),
-            faceIndex,
-          };
-        }
         const subjectBox = faceIndex != null ? faces[faceIndex].box : lock.box;
         const poseIndex = poseForFace(raw.pose?.landmarks ?? [], subjectBox);
         found = { ...summarizePeople(raw.face, raw.pose, { faceIndex, poseIndex }), locked: lock.manual };
@@ -245,17 +281,16 @@ export default function App() {
       let features = null;
       let faceMeter = null;
       if (active) {
-        features = smooth(buildFeatures({ face: found.faceLandmarks, blendshapes: found.blendshapes, pose: found.pose }));
+        features = smooth(buildFeatures({ face: found?.faceLandmarks, blendshapes: found?.blendshapes, pose: found?.pose }));
         const skin = skinBox(features);
         faceMeter = skin ? measureRegion(pixels, skin, { gain }) : null;
         lastFace = features.faceBox ?? lastFace;
       }
 
-      // Scene sense runs on every frame, person or not, with the face left out.
       const stats = colorStats(pixels, active ? lastFace : null);
       const kind = sceneTrack(classifyScene(stats, faceMeter), t);
       const sp = sceneParams(kind, stats);
-      const k = 0.15; // white balance glides; it never jumps
+      const k = 0.15;
       wbRef.current = {
         r: wbRef.current.r + (sp.wb.r - wbRef.current.r) * k,
         g: wbRef.current.g + (sp.wb.g - wbRef.current.g) * k,
@@ -268,11 +303,15 @@ export default function App() {
       if (!active) {
         smooth(null);
         motionMeter(null, t);
-        liveFace.current = { faceBox: null, blink: null };
+        placeUpdate(cameraStability(pixels, null, t), t);
+        liveFace.current = { faceBox: null, blink: null, smile: null };
         setPeople(null);
         publish(gateGuidance(null, { active, status: detectorStatus }), t);
         return;
       }
+
+      const phase = placeUpdate(cameraStability(pixels, detectedPersonBox(found?.pose, features?.faceBox), t), t);
+      const standMode = phase === 'placed';
 
       const result = evaluatePortrait({
         features,
@@ -283,28 +322,46 @@ export default function App() {
         frame: analyzeFrame(pixels, { gain }),
         motion: motionMeter(features.eyes, t),
         exposureSettled: performance.now() - lastEvChange.current > EXPOSURE_SETTLE_MS,
-        mode: mirrored ? 'selfie' : 'rear',
+        mode: standMode ? 'stand' : mirrored ? 'selfie' : 'rear',
+        stand: standOptions,
       });
-      liveFace.current = { faceBox: features.faceBox, blink: features.blink };
-      setPeople({ ...found, features });
+      result.standMode = standMode;
+      if (standMode) standOptions = setupCoach.update(t >= quietUntil ? result.hints : [], t);
+      if (phase === 'moving' || (standMode && t < steadyPauseUntil)) {
+        result.ready = false;
+        result.hints = [];
+        result.primary = { direction: 'wait', text: phase === 'moving' ? MOVING_TEXT : STEADY_LINE };
+      }
+      if (expression === 'smile' && result.ready) {
+        if (smilePromptAt == null) smilePromptAt = t;
+        const smile = smileMeter(features.smile, t);
+        if ((!smile.smiling || !smilePromptDone) && t - smilePromptAt < 3000) {
+          result.ready = false;
+          result.primary = { direction: 'prompt', text: 'Lovely. Now smile' };
+        }
+      } else {
+        smilePromptAt = null;
+        smilePromptDone = false;
+        smileMeter(null, t);
+      }
+      liveFace.current = { faceBox: features.faceBox, blink: features.blink, smile: features.smile };
+      setPeople(found ? { ...found, features } : null);
       publish(gateGuidance(result, { active, status: detectorStatus }), t);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [running, camera.videoRef, camera.facing, rebuildLut]);
+  }, [running, settings.cameraMode, camera.videoRef, camera.facing, rebuildLut, orientationRef]);
 
-  // Auto exposure: nudge EV one step at a time so the camera can settle between moves.
   const lastAdjust = useRef(0);
   const { exposure, setEv } = camera;
   useEffect(() => {
-    if (!settings.autoExposure || !guidance || guidance.evDelta === 0) return;
+    if (manual || !settings.autoExposure || !guidance || guidance.evDelta === 0) return;
     const now = performance.now();
     if (now - lastAdjust.current < EXPOSURE_STEP_MS) return;
     lastAdjust.current = now;
     setEv(exposure.value + Math.sign(guidance.evDelta) * exposure.step);
-  }, [guidance, settings.autoExposure]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [guidance, settings.autoExposure, manual]);
 
-  // A tap you feel when the moment arrives.
   const wasOk = useRef(false);
   useEffect(() => {
     const ok = guidance?.primary?.direction === 'ok';
@@ -312,7 +369,6 @@ export default function App() {
     wasOk.current = ok;
   }, [guidance]);
 
-  // ---- The gallery: private, on this device, survives a refresh. ----
   const gallery = useRef(null);
   useEffect(() => {
     let cancelled = false;
@@ -334,14 +390,11 @@ export default function App() {
     });
   }, []);
 
-  // Every photo is a burst of 5; the best frame (eyes open, sharpest face) is graded
-  // with the same LUT as the preview and kept.
   const busy = useRef(false);
   const takePhoto = useCallback(async () => {
     const video = camera.videoRef.current;
     if (!video || video.readyState < 2 || busy.current) return;
     busy.current = true;
-    // Freeze the look as it is when the shutter fires: the photo matches what you saw.
     const shotLut = lutRef.current;
     const meta = { look: latest.current.look, scene: latest.current.scene.kind, score: latest.current.score };
     try {
@@ -351,7 +404,7 @@ export default function App() {
         gapMs: BURST_GAP_MS,
         getState: () => liveFace.current,
         sharpness,
-        pickBest,
+        pickBest: (frames) => pickBest(frames, undefined, latest.current.expression),
       });
       const mirror = latest.current.selfie;
       const photoR = renderers.current?.photo;
@@ -366,13 +419,11 @@ export default function App() {
       setFlash(true);
       setTimeout(() => setFlash(false), 180);
     } catch {
-      /* capture failed; the next shutter press will try again */
     } finally {
       busy.current = false;
     }
   }, [camera.videoRef]);
 
-  // The "Open camera" tap also unlocks speech on iPhone.
   const start = useCallback(
     (facing) => {
       voice.prime();
@@ -388,16 +439,14 @@ export default function App() {
   }, [camera]);
   useEffect(() => {
     if (live && camera.facing !== settings.facing) update({ facing: camera.facing });
-  }, [live, camera.facing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, camera.facing]);
 
   const holdProgress = useAutoCapture({
     score: guidance?.score,
-    // Only a person, only at the decisive moment: framed, eyes open, still, light settled.
-    enabled: settings.autoCapture && running && viewing == null && !sheetOpen && guidance?.person === true && guidance?.ready === true,
+    enabled: !manual && settings.autoCapture && running && viewing == null && !sheetOpen && guidance?.person === true && guidance?.ready === true,
     onCapture: takePhoto,
   });
 
-  // Looking at photos turns the camera off; going back turns it on again.
   const isViewing = viewing != null;
   const { suspend, resume } = camera;
   const stopVoice = voice.stop;
@@ -426,14 +475,11 @@ export default function App() {
     <>
       {!live && <Intro onStart={start} status={camera.status} error={camera.error} />}
 
-      {/* The camera UI stays mounted (hidden) before the camera starts, because the
-          <video> element must exist when the stream is attached. */}
       <main className="cam" hidden={!live} aria-label="Camera">
         <div
           className="stage"
           style={{ '--ratio': ratio }}
           onClick={(e) => {
-            // Tap a person to make them the subject (like tap-to-focus).
             const r = e.currentTarget.getBoundingClientRect();
             const x = (e.clientX - r.left) / r.width;
             pendingTap.current = { x: selfie ? 1 - x : x, y: (e.clientY - r.top) / r.height };
@@ -471,10 +517,10 @@ export default function App() {
           onSettings={() => setSheetOpen(true)}
         />
 
-        <Instruction guidance={guidance} progress={learning} />
+        {!manual && <Instruction guidance={guidance} progress={learning} loaded={detector.progress} stand={guidance?.standMode === true} />}
 
         <div className="deck">
-          {following && (
+          {!manual && following && (
             <button
               type="button"
               className="glass following"
@@ -491,11 +537,11 @@ export default function App() {
               </svg>
             </button>
           )}
-          <LookStrip value={settings.autoLook ? 'auto' : settings.look} autoLook={scene.look} onChange={chooseLook} />
+          <LookStrip value={!manual && settings.autoLook ? 'auto' : settings.look} autoLook={scene.look} onChange={chooseLook} />
           <ShutterRow
             onShutter={takePhoto}
             holdProgress={holdProgress}
-            ready={guidance?.ready === true}
+            ready={manual || guidance?.ready === true}
             latest={photos[0]}
             onOpenLatest={() => photos.length && setViewing(0)}
             canSwitch={camera.canSwitch}
@@ -514,7 +560,6 @@ export default function App() {
           onEv={setEv}
           tiltNeedsPermission={needsPermission}
           onEnableTilt={requestPermission}
-          gpu={gpu}
         />
 
         {viewing != null && photos[viewing] && (

@@ -1,14 +1,3 @@
-"""Face-exposure fairness check on FairFace.
-
-Measures skin brightness exactly like the app's face meter (src/lib/analyze.js
-skinBox + measureRegion, Rec.709 luma on sRGB values) for each FairFace race
-group, so "face too dark / too bright" limits never push one skin tone to look
-like another.
-
-Usage:
-    uv run sh-skin-exposure [--per-group 150]
-"""
-
 from __future__ import annotations
 
 import argparse

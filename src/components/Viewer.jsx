@@ -4,8 +4,6 @@ import { haptic } from '../lib/haptics.js';
 
 const LOOK_NAMES = { natural: 'Natural', rich: 'Rich', warm: 'Warm', cool: 'Cool', mono: 'Mono', noir: 'Noir' };
 
-// Your photos, full screen. Swipe between them; Save puts one in Photos through the
-// phone's share sheet; Delete asks once more before it removes a photo.
 export default function Viewer({ photos, index, onIndex, onClose, onDelete }) {
   const photo = photos[index];
   const [confirm, setConfirm] = useState(false);

@@ -1,7 +1,5 @@
 import Mark from './Mark.jsx';
 
-// The start screen: what the camera does, shown with its own words. The viewfinder
-// calls out instructions in turn until the moment is right, as it does live.
 const CALLS = ['Step back a little', 'Tilt the phone down', 'Waiting for open eyes', 'Perfect. Hold it'];
 
 function Viewfinder() {

@@ -1,19 +1,8 @@
-// Subject lock: in a crowd, a photographer picks one person and stays with them.
-// Pure functions over face boxes (fractions of the frame), so they are unit-testable.
-//
-// - First pick: the biggest face near the centre (size matters most, the edge costs).
-// - Then follow that face frame to frame by overlap / nearness, even if a bigger
-//   face walks past.
-// - If the subject is hidden, wait (lostMs) instead of jumping to someone else.
-// - A tap on a person locks onto them; a tapped subject is waited for longer.
-// - With a learned person (enrol.js: they came close to the camera), the subject is
-//   whoever matches their appearance, wherever they stand; nobody else is taken,
-//   however big or central. Following still runs on position between frames.
 import { similarity as appearance } from './signature.js';
 
-export const MATCH_LEARNED = 0.7; // appearance similarity to (re)acquire a learned person
-const KEEP_LEARNED = 0.4; // below this the followed face is not them any more
-const SWITCH_MARGIN = 0.1; // a face this much more like them takes over
+const MATCH_LEARNED = 0.7;
+const KEEP_LEARNED = 0.4;
+const SWITCH_MARGIN = 0.1;
 
 const centre = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
@@ -27,13 +16,12 @@ function iou(a, b) {
   return union > 0 ? inter / union : 0;
 }
 
-/** Index of the face a photographer would shoot first, or null. */
 export function pickSubject(faces) {
   let best = null;
   let bestScore = -Infinity;
   faces.forEach((f, i) => {
     const c = centre(f.box);
-    const d = Math.hypot(c.x - 0.5, c.y - 0.45); // 0 at the centre, ~0.7 in a corner
+    const d = Math.hypot(c.x - 0.5, c.y - 0.45);
     const score = f.box.h * (1.25 - d);
     if (score > bestScore) {
       bestScore = score;
@@ -43,13 +31,9 @@ export function pickSubject(faces) {
   return best;
 }
 
-// A face continues the subject only if it overlaps where they were, or sits within
-// about half a face-width of it. Between two analyses (100 ms) a person moves far
-// less than that, while a friend beside them is a whole face-width away.
 const MATCH_IOU = 0.2;
-const MATCH_DIST = 0.6; // in face widths
+const MATCH_DIST = 0.6;
 
-// The face this frame that continues the last subject box, or null.
 function follow(faces, last) {
   let best = null;
   let bestScore = 0;
@@ -69,19 +53,13 @@ function follow(faces, last) {
   return best;
 }
 
-/**
- * @param {{lostMs?: number, manualLostMs?: number}} opts
- * @returns {{update(faces: Array<{box}>, t: number): number|null, tap(p: {x,y}, faces): number|null,
- *   readonly manual: boolean, readonly box: object|null}}
- */
 export function createSubjectLock({ lostMs = 1000, manualLostMs = 3000 } = {}) {
   let box = null;
   let seenAt = 0;
   let manual = false;
-  let target = null; // a learned appearance
+  let target = null;
   let sim = appearance;
 
-  // The face that looks most like the learned person, if it is clearly them.
   const findTarget = (faces) => {
     let best = null;
     let bestS = MATCH_LEARNED;
@@ -101,9 +79,7 @@ export function createSubjectLock({ lostMs = 1000, manualLostMs = 3000 } = {}) {
         let i = follow(faces, box);
         if (i != null && target && faces[i].signature) {
           const here = sim(target, faces[i].signature);
-          // Someone stepped into their place: the face there is not them …
           if (here < KEEP_LEARNED) i = null;
-          // … or another face is clearly a better match for who we learned.
           const j = findTarget(faces);
           if (j != null && j !== i && sim(target, faces[j].signature) >= here + SWITCH_MARGIN) i = j;
         }
@@ -112,7 +88,7 @@ export function createSubjectLock({ lostMs = 1000, manualLostMs = 3000 } = {}) {
           seenAt = t;
           return i;
         }
-        if (!target && t - seenAt < (manual ? manualLostMs : lostMs)) return null; // wait for them
+        if (!target && t - seenAt < (manual ? manualLostMs : lostMs)) return null;
         box = null;
         if (!target) manual = false;
       }
@@ -131,10 +107,9 @@ export function createSubjectLock({ lostMs = 1000, manualLostMs = 3000 } = {}) {
       if (i < 0) return null;
       box = faces[i].box;
       manual = true;
-      if (target && faces[i].signature) target = faces[i].signature; // follow this person now
+      if (target && faces[i].signature) target = faces[i].signature;
       return i;
     },
-    /** Follow a learned person (from enrol.js) from now on. */
     setTarget(signature, compare = appearance) {
       target = signature;
       sim = compare;
@@ -158,7 +133,6 @@ export function createSubjectLock({ lostMs = 1000, manualLostMs = 3000 } = {}) {
   };
 }
 
-/** Index of the body whose head is at the subject's face (or the biggest body). */
 export function poseForFace(poses, faceBox) {
   if (!poses?.length) return null;
   if (!faceBox) {

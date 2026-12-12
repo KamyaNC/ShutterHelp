@@ -1,15 +1,9 @@
-// The private on-device gallery. Photos live in IndexedDB, so they survive a refresh
-// and never leave the phone unless the person saves or shares them. Where IndexedDB
-// is unavailable (e.g. some private-browsing modes) it falls back to memory.
-
-export const MAX_PHOTOS = 60;
+const MAX_PHOTOS = 60;
 const DB = 'shutterhelp';
 const STORE = 'photos';
 
 let nextId = 1;
 const newId = () => `${Date.now().toString(36)}-${(nextId++).toString(36)}`;
-
-/** @typedef {{id:string, blob:Blob, createdAt:number, look?:string, scene?:string}} Photo */
 
 export function createMemoryGallery(max = MAX_PHOTOS) {
   let photos = [];
@@ -45,7 +39,6 @@ function openDb() {
   });
 }
 
-/** @returns {Promise<{persistent:boolean, list():Promise<Photo[]>, add(blob:Blob, meta?:object):Promise<Photo>, remove(id:string):Promise<void>}>} */
 export async function openGallery(max = MAX_PHOTOS) {
   let db;
   try {

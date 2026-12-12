@@ -2,20 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const SOFTWARE_EXPOSURE = { mode: 'software', min: -2, max: 2, step: 0.5, value: 0 };
 
-// Opens the rear or the selfie camera and exposes EV control. Uses the hardware exposureCompensation
-// track constraint when the browser supports it (Chrome on Android); otherwise falls back
-// to a software gain applied to the preview and to captured photos.
 export function useCamera() {
   const videoRef = useRef(null);
   const trackRef = useRef(null);
-  const [status, setStatus] = useState('idle'); // idle | starting | live | error
+  const [status, setStatus] = useState('idle');
   const [error, setError] = useState(null);
   const [size, setSize] = useState({ width: 16, height: 9 });
   const [exposure, setExposure] = useState(SOFTWARE_EXPOSURE);
-  const [facing, setFacing] = useState('environment'); // environment = back, user = selfie
+  const [facing, setFacing] = useState('environment');
   const [canSwitch, setCanSwitch] = useState(false);
   const facingRef = useRef(facing);
-  // Paused = the camera is off (e.g. while looking at photos) but the camera screen stays.
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
 
@@ -26,9 +22,8 @@ export function useCamera() {
       return;
     }
     const switching = trackRef.current?.readyState === 'live' || pausedRef.current;
-    if (!switching) setStatus('starting'); // a camera switch keeps the camera screen up
+    if (!switching) setStatus('starting');
     setError(null);
-    // Most phones cannot open two cameras at once: release the current one first.
     if (switching && trackRef.current) {
       trackRef.current.stop();
       trackRef.current = null;
@@ -61,14 +56,12 @@ export function useCamera() {
       pausedRef.current = false;
       setPaused(false);
       setStatus('live');
-      // Only offer the switch when there is a second camera to switch to.
       navigator.mediaDevices
         .enumerateDevices?.()
         .then((d) => setCanSwitch(d.filter((x) => x.kind === 'videoinput').length >= 2))
         .catch(() => {});
       return true;
     } catch (e) {
-      // A failed switch: the caller reopens the camera that was working.
       if (switching) return false;
       setStatus('error');
       setError(
@@ -80,7 +73,6 @@ export function useCamera() {
     }
   }, []);
 
-  // Back ⇄ selfie. If the other camera will not open, reopen the one that worked and hide the switch.
   const switchFacing = useCallback(async () => {
     const from = facingRef.current;
     const ok = await start(from === 'user' ? 'environment' : 'user');
@@ -90,7 +82,6 @@ export function useCamera() {
     }
   }, [start]);
 
-  // Back to the start screen: turn the camera (and its indicator light) off.
   const stop = useCallback(() => {
     trackRef.current?.stop();
     trackRef.current = null;
@@ -106,7 +97,6 @@ export function useCamera() {
     setStatus('idle');
   }, []);
 
-  // Turn the camera off without leaving the camera screen, and back on.
   const suspend = useCallback(() => {
     if (!trackRef.current) return;
     trackRef.current.stop();
@@ -123,7 +113,6 @@ export function useCamera() {
     if (pausedRef.current) start(facingRef.current);
   }, [start]);
 
-  // Stop the camera when the component unmounts.
   useEffect(() => () => trackRef.current?.stop(), []);
 
   const setEv = useCallback(
@@ -139,7 +128,6 @@ export function useCamera() {
     [exposure],
   );
 
-  // Software gain: each EV step doubles or halves brightness.
   const softGain = exposure.mode === 'software' ? 2 ** exposure.value : 1;
 
   return { videoRef, status, error, start, stop, size, exposure, setEv, softGain, facing, canSwitch, switchFacing, paused, suspend, resume };

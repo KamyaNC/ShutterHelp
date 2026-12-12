@@ -1,24 +1,3 @@
-// CPU path for the 3D LUT: grades a photo when WebGL2 is unavailable.
-// LUT layout matches grade.js buildLut(): index ((b·size + g)·size + r)·4.
-
-export function identityLut(size) {
-  const lut = new Uint8Array(size ** 3 * 4);
-  const s = size - 1;
-  let i = 0;
-  for (let b = 0; b < size; b++) {
-    for (let g = 0; g < size; g++) {
-      for (let r = 0; r < size; r++) {
-        lut[i++] = Math.round((r / s) * 255);
-        lut[i++] = Math.round((g / s) * 255);
-        lut[i++] = Math.round((b / s) * 255);
-        lut[i++] = 255;
-      }
-    }
-  }
-  return lut;
-}
-
-/** Grade ImageData in place with trilinear interpolation. */
 export function applyLut(image, lut, size) {
   const { data } = image;
   const s = size - 1;

@@ -1,7 +1,3 @@
-// A touch you can feel. Android: the Vibration API. iPhone Safari has no vibration
-// API, but since iOS 18 toggling a native <input type="checkbox" switch> plays the
-// system haptic tick, so a hidden switch is flipped for the same feel.
-
 const PATTERNS = { tap: 8, tick: 4, success: [12, 40, 18] };
 let iosSwitch = null;
 
@@ -22,7 +18,6 @@ function iosTick() {
   iosSwitch.click();
 }
 
-/** @param {'tap'|'tick'|'success'} kind */
 export function haptic(kind = 'tap') {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -32,6 +27,5 @@ export function haptic(kind = 'tap') {
       if (kind === 'success') setTimeout(iosTick, 60);
     }
   } catch {
-    /* haptics are a nicety */
   }
 }

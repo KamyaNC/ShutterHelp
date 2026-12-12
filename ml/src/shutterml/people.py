@@ -1,15 +1,3 @@
-"""People-only filter: the same person-gate rule the web app uses.
-
-Rule (mirrors ShutterHelp/src/lib/person.js; keep the constants in sync):
-a face with confidence >= 0.7, OR a body (pose confidence >= 0.7) with >= 8
-keypoints at visibility >= 0.5 spanning >= 25% of the image height.
-Stricter than PRODUCT_PLAN.md section 5, whose rule let 7/100 people-free
-landscape photos through.
-
-Usage:
-    uv run sh-filter <image-folder> [--out people.csv] [--limit N]
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -40,7 +28,6 @@ class PersonResult:
 
 
 class PeopleDetector:
-    """Face + pose landmarkers in IMAGE mode, configured like the web app."""
 
     def __init__(self, model_dir: Path = MODEL_DIR):
         self.face = vision.FaceLandmarker.create_from_options(
@@ -102,7 +89,7 @@ def main() -> None:
         for i, path in enumerate(files, 1):
             try:
                 r = det.check_file(path)
-            except (OSError, RuntimeError, ValueError) as err:  # unreadable image: skip it
+            except (OSError, RuntimeError, ValueError) as err:
                 print(f"skip {path}: {err}")
                 continue
             kept += r.is_person

@@ -1,13 +1,3 @@
-"""Measure how professional photos frame people (Unsplash Lite).
-
-For every photo with a person, records face-mesh and pose geometry so the app's
-framing targets (eye line, face size, headroom, crop points, lead room) come from
-real pro photos instead of guesses.
-
-Usage:
-    uv run sh-framing-study [--limit N] [--out data/derived/framing_features.csv]
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -30,7 +20,6 @@ from shutterml.people import (
 
 ML_ROOT = Path(__file__).resolve().parents[2]
 IMAGES = ML_ROOT / "data" / "raw" / "unsplash_lite" / "images_640"
-# Face-mesh points: forehead top, chin, nose tip, cheek edges (image-left, image-right), eye corners.
 FM = {
     "forehead": 10,
     "chin": 152,

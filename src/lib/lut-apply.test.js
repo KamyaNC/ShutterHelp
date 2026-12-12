@@ -1,7 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyLut, identityLut } from './lut-apply.js';
+import { applyLut } from './lut-apply.js';
 import { buildLut, gradeParams } from './grade.js';
+
+function identityLut(size) {
+  const lut = new Uint8Array(size ** 3 * 4);
+  const s = size - 1;
+  let i = 0;
+  for (let b = 0; b < size; b++) {
+    for (let g = 0; g < size; g++) {
+      for (let r = 0; r < size; r++) {
+        lut[i++] = Math.round((r / s) * 255);
+        lut[i++] = Math.round((g / s) * 255);
+        lut[i++] = Math.round((b / s) * 255);
+        lut[i++] = 255;
+      }
+    }
+  }
+  return lut;
+}
 
 function sample() {
   const values = [0, 17, 64, 128, 200, 255, 90, 33, 250, 5, 140, 77];

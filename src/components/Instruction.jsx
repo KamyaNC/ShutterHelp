@@ -1,13 +1,18 @@
-// The one instruction, set large over the top of the frame, the way a photographer
-// would call it out. "Perfect. Hold it" lights in the safelight colour.
-export default function Instruction({ guidance, progress = 0 }) {
+export default function Instruction({ guidance, progress = 0, loaded = 0, stand = false }) {
   const primary = guidance?.primary ?? { direction: 'wait', text: 'Point the camera at a person' };
-  const tone = primary.direction === 'ok' ? 'ok' : primary.direction === 'noperson' ? 'idle' : 'hint';
+  const tone = primary.direction === 'ok' ? 'ok' : ['noperson', 'loading'].includes(primary.direction) ? 'idle' : 'hint';
   return (
-    <div className={`instruction instruction-${tone}`}>
+    <div className={`instruction instruction-${tone}${stand ? ' instruction-stand' : ''}`}>
+      {stand && <span className="mode-tag">Stand mode · directions are for the person</span>}
+      {primary.direction === 'loading' && <span className="detector-loader" aria-hidden="true" />}
       <p key={primary.text} role="status" aria-live="polite">
         {primary.text}
       </p>
+      {primary.direction === 'loading' && loaded > 0 && loaded < 1 && (
+        <span className="learn-bar" role="progressbar" aria-label="Preparing person detector" aria-valuenow={Math.round(loaded * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <span style={{ transform: `scaleX(${loaded})` }} />
+        </span>
+      )}
       {progress > 0 && (
         <span className="learn-bar" role="progressbar" aria-label="Learning who to follow" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
           <span style={{ transform: `scaleX(${progress})` }} />
