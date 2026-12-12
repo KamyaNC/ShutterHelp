@@ -1,12 +1,7 @@
-// Copies the MediaPipe WASM runtime and the face/pose models into public/mediapipe/
-// so the app serves them from its own origin (no third-party CDN at runtime).
-// Runs automatically after `npm install` (postinstall), including on Netlify.
-//
-// Models come from ml/data/raw/mediapipe/ when present, otherwise from Google's
-// official model bucket.
-import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,6 +42,13 @@ async function main() {
     await writeFile(dest, Buffer.from(await res.arrayBuffer()));
     console.log(`[mediapipe] ${name} downloaded`);
   }
+
+  for (const name of ['wasm/vision_wasm_internal.wasm', ...Object.keys(MODELS)]) {
+    const src = join(out, name);
+    if (!existsSync(src)) continue;
+    await writeFile(`${src}.gz.bin`, gzipSync(await readFile(src), { level: 9 }));
+  }
+  console.log('[mediapipe] compressed copies written');
 }
 
 main().catch((err) => {
