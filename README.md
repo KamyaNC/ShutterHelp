@@ -2,9 +2,12 @@
 
 Point your phone at a person. ShutterHelp tells you where to stand and how to hold
 the phone, sets the light for their face, and takes the photo when the framing is
-right, their eyes are open and they are still. It works on **people only**: pointed
-at a sunset or an empty room it stays quiet. Everything runs in the browser, so no
-photo leaves the phone.
+right, their eyes are open and they are still. The framing coach runs in the browser.
+
+A voice assistant (optional, on by default) lets you talk to the camera: "switch to the
+back camera", "is the frame looking good?", "I want the sunset with my cat". It uses Groq
+AI through the dev server: your words, and a small camera frame when it needs to look,
+are sent to Groq; nothing is stored. Turn it off in Settings → Smart assistant.
 
 Full docs: [`../Documentation/`](../Documentation/README.md). Plan:
 [`PORTRAIT_ENGINE_PLAN.md`](../Documentation/PORTRAIT_ENGINE_PLAN.md).
@@ -20,6 +23,15 @@ npm run build        # production build in dist/
 ```
 
 Phones only allow the camera over HTTPS (localhost is exempt).
+
+For the voice assistant, put a Groq API key in `.env.local` (git-ignored; never commit it):
+
+```bash
+echo 'GROQ_API_KEY=gsk_…' > .env.local
+npm run voice:orpheus -- --voice=female   # re-record coaching lines in the Orpheus voice
+```
+
+The key stays on the server (`server/`); the phone only talks to `/api/ai/*`.
 
 ## How it works
 
