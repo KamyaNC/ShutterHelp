@@ -33,3 +33,11 @@ ml/*.csv
 
 .vite/
 .superpowers/
+
+public/voice/.staging-*/
+public/voice/.previous-*/
+
+# Private notes and docs never go in this repo
+/Documentation/
+/docs-private/
+*.private.md
