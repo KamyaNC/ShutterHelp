@@ -29,7 +29,11 @@ export function useDeviceTilt() {
 
   const requestPermission = useCallback(async () => {
     try {
-      setGranted((await DeviceOrientationEvent.requestPermission()) === 'granted');
+      const orientation = await DeviceOrientationEvent.requestPermission();
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        await DeviceMotionEvent.requestPermission().catch(() => 'denied');
+      }
+      setGranted(orientation === 'granted');
     } catch {
       setGranted(false);
     }

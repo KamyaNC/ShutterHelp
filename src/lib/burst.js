@@ -23,13 +23,16 @@ export function sharpness({ data, width, height }) {
   return sumSq / n - mean * mean;
 }
 
+const BLURRED = 0.5;
+
 export function pickBest(frames, blinkClosed = 0.5, expression = 'natural') {
   let best = 0;
   let bestKey = null;
   frames.forEach((f, i) => {
     const open = f.blink == null || f.blink < blinkClosed ? 1 : 0;
     const smile = expression === 'smile' ? (f.smile ?? 0) : 0;
-    const key = [open, smile, f.sharpness, -(f.blink ?? 0)];
+    const clean = f.quality ? (f.quality.motion ?? 0) + (f.quality.defocus ?? 0) < BLURRED : 1;
+    const key = [open, clean ? 1 : 0, smile, f.sharpness, -(f.blink ?? 0)];
     if (!bestKey || key.some((value, index) => value !== bestKey[index] && value > bestKey[index] && key.slice(0, index).every((prior, priorIndex) => prior === bestKey[priorIndex]))) {
       best = i;
       bestKey = key;

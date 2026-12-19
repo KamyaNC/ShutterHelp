@@ -83,10 +83,12 @@ export function createGradeRenderer(canvas) {
     hasLut = true;
   };
 
+  const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
   const draw = (source, { mirror = false } = {}) => {
     const w = source.videoWidth || source.width;
     const h = source.videoHeight || source.height;
     if (!w || !h || !hasLut) return false;
+    if (w > maxSize || h > maxSize) return false;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
