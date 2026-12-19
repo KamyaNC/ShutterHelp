@@ -35,8 +35,8 @@ def encode(wav: Path, mp3: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--voice", default="af_heart", help="Kokoro voice id (af_heart is the warmest)")
-    ap.add_argument("--speed", type=float, default=0.95)
+    ap.add_argument("--voice", default="af_bella", help="Kokoro voice id: af_bella (female, clear) or am_michael (male)")
+    ap.add_argument("--speed", type=float, default=0.92)
     ap.add_argument("--only", nargs="*", help="record only these texts (for previews)")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args()
@@ -65,3 +65,24 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def serve() -> None:
+    import sys
+
+    from kokoro import KPipeline
+
+    pipelines: dict[str, KPipeline] = {}
+    out_dir = Path(tempfile.mkdtemp(prefix="sh-kokoro-"))
+    print(json.dumps({"ready": True}), flush=True)
+    for raw in sys.stdin:
+        try:
+            req = json.loads(raw)
+            voice = req.get("voice") or "af_bella"
+            lang = "a" if voice.startswith("a") else "b"
+            pipe = pipelines.get(lang) or pipelines.setdefault(lang, KPipeline(lang_code=lang))
+            wav = out_dir / f"{req['id']}.wav"
+            sf.write(wav, synth(pipe, str(req["text"])[:400], voice, float(req.get("speed", 0.92))), RATE)
+            print(json.dumps({"id": req["id"], "path": str(wav)}), flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(json.dumps({"id": req.get("id") if isinstance(req, dict) else None, "error": str(e)[:200]}), flush=True)

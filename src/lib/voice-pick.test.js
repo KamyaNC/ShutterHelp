@@ -26,7 +26,7 @@ test('nothing to pick from gives null', () => {
 });
 
 test('spoken lines are gentler than the on-screen ones', () => {
-  assert.equal(speakable('Perfect. Hold it'), 'Perfect. Hold it right there.');
-  assert.equal(speakable('Step back a little'), 'Step back a little.');
+  assert.equal(speakable('Perfect. Hold it'), 'Perfect... hold it right there.');
+  assert.equal(speakable('Step back a little'), 'Step back... just a little.');
   assert.equal(speakable('The face is too dark'), 'A little more light on the face, please.');
 });
