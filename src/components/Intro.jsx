@@ -33,7 +33,7 @@ export default function Intro({ onStart, status, error }) {
       <main className="intro-main">
         <div className="intro-copy">
           <h1>Portraits, taken at the right moment.</h1>
-          <p className="intro-lede">It frames, lights and takes the photo when they’re ready.</p>
+          <p className="intro-lede">Tell it what you’re shooting. It frames, lights and takes the photo when they’re sharp and ready.</p>
           <div className="intro-actions">
             <button type="button" className="btn btn-primary" onClick={() => onStart('environment')} disabled={opening}>
               {opening ? 'Opening camera…' : 'Open camera'}

@@ -130,5 +130,41 @@ export function useCamera() {
 
   const softGain = exposure.mode === 'software' ? 2 ** exposure.value : 1;
 
-  return { videoRef, status, error, start, stop, size, exposure, setEv, softGain, facing, canSwitch, switchFacing, paused, suspend, resume };
+  const focusTimer = useRef(null);
+  const refocus = useCallback((point) => {
+    const track = trackRef.current;
+    if (!track?.applyConstraints) return false;
+    const caps = track.getCapabilities?.() ?? {};
+    const modes = Array.isArray(caps.focusMode) ? caps.focusMode : [];
+    const settings = track.getSettings?.() ?? {};
+    const advanced = {};
+    if (modes.includes('single-shot')) advanced.focusMode = 'single-shot';
+    else if (modes.includes('continuous')) advanced.focusMode = 'continuous';
+    if (point && ('pointsOfInterest' in settings || 'pointsOfInterest' in caps)) {
+      advanced.pointsOfInterest = [{ x: Math.min(1, Math.max(0, point.x)), y: Math.min(1, Math.max(0, point.y)) }];
+    }
+    if (!Object.keys(advanced).length) return false;
+    track.applyConstraints({ advanced: [advanced] }).catch(() => {});
+    clearTimeout(focusTimer.current);
+    if (advanced.focusMode === 'single-shot' && modes.includes('continuous')) {
+      focusTimer.current = setTimeout(() => {
+        if (trackRef.current === track) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+      }, 1500);
+    }
+    return true;
+  }, []);
+
+  const canFullPhoto = typeof ImageCapture !== 'undefined';
+  const takeFullPhoto = useCallback(async () => {
+    const track = trackRef.current;
+    if (typeof ImageCapture === 'undefined' || track?.readyState !== 'live') return null;
+    try {
+      const blob = await new ImageCapture(track).takePhoto();
+      return blob?.size ? blob : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  return { videoRef, status, error, start, stop, size, exposure, setEv, softGain, facing, canSwitch, switchFacing, paused, suspend, resume, refocus, canFullPhoto, takeFullPhoto };
 }

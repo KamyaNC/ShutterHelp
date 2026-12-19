@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { photoName, savePhoto } from '../lib/save.js';
+import { photoName, savePhoto, savePhotos } from '../lib/save.js';
 import { haptic } from '../lib/haptics.js';
+import { QUALITY_TEXT, QUALITY_THRESHOLD } from '../lib/quality.js';
 
 const LOOK_NAMES = { natural: 'Natural', rich: 'Rich', warm: 'Warm', cool: 'Cool', mono: 'Mono', noir: 'Noir' };
 
@@ -9,6 +10,7 @@ export default function Viewer({ photos, index, onIndex, onClose, onDelete }) {
   const [confirm, setConfirm] = useState(false);
   const [note, setNote] = useState('');
   const start = useRef(null);
+  const flaw = photo.quality && photo.quality.label !== 'sharp' && photo.quality.confidence >= QUALITY_THRESHOLD ? QUALITY_TEXT[photo.quality.label]?.photo : null;
   const ref = useRef(null);
 
   useEffect(() => {
@@ -31,6 +33,13 @@ export default function Viewer({ photos, index, onIndex, onClose, onDelete }) {
     haptic('tap');
     const r = await savePhoto(photo.blob, photoName(new Date(photo.createdAt)));
     if (r === 'shared') setNote('Saved');
+    if (r === 'downloaded') setNote('Downloaded');
+  };
+
+  const saveAll = async () => {
+    haptic('tap');
+    const r = await savePhotos(photos.map((p) => ({ blob: p.blob, name: photoName(new Date(p.createdAt)) })));
+    if (r === 'shared') setNote(`Saved ${photos.length} photos`);
     if (r === 'downloaded') setNote('Downloaded');
   };
 
@@ -65,6 +74,8 @@ export default function Viewer({ photos, index, onIndex, onClose, onDelete }) {
         </span>
       </div>
 
+      {flaw && !note && <p className="viewer-flaw">{flaw}</p>}
+
       <div className="viewer-actions">
         <button
           type="button"
@@ -77,6 +88,11 @@ export default function Viewer({ photos, index, onIndex, onClose, onDelete }) {
         >
           {confirm ? 'Tap again to delete' : 'Delete'}
         </button>
+        {photos.length > 1 && (
+          <button type="button" className="btn btn-quiet" onClick={saveAll}>
+            Save all ({photos.length})
+          </button>
+        )}
         <button type="button" className="btn btn-primary" onClick={save}>
           Save to Photos
         </button>

@@ -32,3 +32,20 @@ export async function savePhoto(
   download(blob, name);
   return 'downloaded';
 }
+
+export async function savePhotos(
+  items,
+  { nav = globalThis.navigator, File: FileCtor = globalThis.File, download = browserDownload } = {},
+) {
+  const files = items.map(({ blob, name }) => new FileCtor([blob], name, { type: 'image/jpeg' }));
+  if (files.length && nav?.canShare?.({ files })) {
+    try {
+      await nav.share({ files });
+      return 'shared';
+    } catch (e) {
+      if (e?.name === 'AbortError') return 'cancelled';
+    }
+  }
+  items.forEach(({ blob, name }) => download(blob, name));
+  return 'downloaded';
+}

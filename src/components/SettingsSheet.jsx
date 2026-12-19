@@ -123,6 +123,27 @@ export default function SettingsSheet({ open, onClose, settings, update, voiceSu
           onChange={(v) => update({ voice: v })}
           disabled={!voiceSupported}
         />}
+        <Toggle
+          id="t-assistant"
+          label="Smart assistant"
+          hint="Talk to it like a photographer. Your words, and a small camera frame when it looks, go to Groq AI. Nothing is saved."
+          checked={settings.assistant}
+          onChange={(v) => update({ assistant: v })}
+        />
+        {settings.cameraMode === 'auto' && <Toggle
+          id="t-ask"
+          label="Ask what we are shooting"
+          hint="Opens the mode list each time the camera starts"
+          checked={settings.askMode}
+          onChange={(v) => update({ askMode: v })}
+        />}
+        {settings.cameraMode === 'auto' && <Toggle
+          id="t-steady"
+          label="Shaky hands"
+          hint="Waits for a still moment and takes a longer burst"
+          checked={settings.steady}
+          onChange={(v) => update({ steady: v })}
+        />}
 
         {settings.cameraMode === 'auto' && <div className="row">
           <span className="row-text">

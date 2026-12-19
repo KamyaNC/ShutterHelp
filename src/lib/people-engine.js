@@ -27,60 +27,66 @@ export function subscribe(listener) {
   return () => listeners.delete(listener);
 }
 
-async function loadFiles() {
-  const files = NAMES.map((name) => {
-    const { v, size, gz } = INFO[name];
-    return { url: `${BASE}/${name}?v=${v}`, gzUrl: gz ? `${BASE}/${name}.gz.bin?v=${v}` : null, size, weight: gz || size };
-  });
-  const cache = typeof caches === 'undefined' ? null : await caches.open(CACHE).catch(() => null);
-  const report = createProgress(
-    files.map((f) => f.weight),
-    (progress) => set({ progress }),
-  );
-  const bytes = await Promise.all(files.map((f, i) => loadFile(f, { cache, onFraction: (x) => report(i, x) })));
-  if (cache) pruneCache(cache, files.map((f) => f.url)).catch(() => {});
-  return bytes;
+function fileInfo(name) {
+  const { v, size, gz } = INFO[name];
+  return { url: `${BASE}/${name}?v=${v}`, gzUrl: gz ? `${BASE}/${name}.gz.bin?v=${v}` : null, size, weight: gz || size };
 }
 
-async function create(delegate, [wasm, face, pose]) {
+const openCache = () => (typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(CACHE).catch(() => null));
+
+async function loadFiles(names, onProgress) {
+  const files = names.map(fileInfo);
+  const cache = await openCache();
+  const report = createProgress(
+    files.map((f) => f.weight),
+    onProgress,
+  );
+  return Promise.all(files.map((f, i) => loadFile(f, { cache, onFraction: (x) => report(i, x) })));
+}
+
+async function makeTask(Task, wasm, options) {
   const wasmUrl = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
-  const made = [];
   try {
     const vision = { ...(await FilesetResolver.forVisionTasks(`${BASE}/wasm`)), wasmBinaryPath: wasmUrl };
-    const f = await FaceLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetBuffer: face, delegate },
-      runningMode: 'VIDEO',
-      numFaces: MAX_FACES,
-      outputFaceBlendshapes: true,
-      minFaceDetectionConfidence: FACE_MIN_CONFIDENCE,
-      minFacePresenceConfidence: FACE_MIN_CONFIDENCE,
-      minTrackingConfidence: 0.5,
-    });
-    made.push(f);
-    const p = await PoseLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetBuffer: pose, delegate },
-      runningMode: 'VIDEO',
-      numPoses: MAX_BODIES,
-      minPoseDetectionConfidence: POSE_MIN_CONFIDENCE,
-      minPosePresenceConfidence: POSE_MIN_CONFIDENCE,
-      minTrackingConfidence: 0.5,
-    });
-    made.push(p);
+    const task = await Task.createFromOptions(vision, options);
     const blank = document.createElement('canvas');
     blank.width = 640;
     blank.height = 480;
     blank.getContext('2d', { alpha: false }).fillRect(0, 0, 640, 480);
-    const ts = nextTs(performance.now());
-    f.detectForVideo(blank, ts);
-    p.detectForVideo(blank, ts);
-    return { face: f, pose: p };
-  } catch (err) {
-    made.forEach((m) => m.close());
-    throw err;
+    task.detectForVideo(blank, nextTs(performance.now()));
+    return task;
   } finally {
     URL.revokeObjectURL(wasmUrl);
   }
 }
+
+async function withFallback(make) {
+  try {
+    return await make('GPU');
+  } catch (gpuErr) {
+    console.warn('[people] GPU delegate failed, falling back to CPU', gpuErr);
+    return make('CPU');
+  }
+}
+
+const faceOptions = (buffer, delegate) => ({
+  baseOptions: { modelAssetBuffer: buffer, delegate },
+  runningMode: 'VIDEO',
+  numFaces: MAX_FACES,
+  outputFaceBlendshapes: true,
+  minFaceDetectionConfidence: FACE_MIN_CONFIDENCE,
+  minFacePresenceConfidence: FACE_MIN_CONFIDENCE,
+  minTrackingConfidence: 0.5,
+});
+
+const poseOptions = (buffer, delegate) => ({
+  baseOptions: { modelAssetBuffer: buffer, delegate },
+  runningMode: 'VIDEO',
+  numPoses: MAX_BODIES,
+  minPoseDetectionConfidence: POSE_MIN_CONFIDENCE,
+  minPosePresenceConfidence: POSE_MIN_CONFIDENCE,
+  minTrackingConfidence: 0.5,
+});
 
 function nextTs(t) {
   lastTs = Math.max(t, lastTs + 1);
@@ -92,14 +98,19 @@ export function load() {
   set({ status: 'loading', progress: 0 });
   loading = (async () => {
     try {
-      const bytes = await loadFiles();
-      try {
-        models = await create('GPU', bytes);
-      } catch (gpuErr) {
-        console.warn('[people] GPU delegate failed, falling back to CPU', gpuErr);
-        models = await create('CPU', bytes);
-      }
+      const poseBytes = loadFiles([NAMES[2]], () => {});
+      const [wasm, face] = await loadFiles(NAMES.slice(0, 2), (progress) => set({ progress }));
+      const faceTask = await withFallback((d) => makeTask(FaceLandmarker, wasm, faceOptions(face, d)));
+      models = { face: faceTask, pose: null };
       set({ status: 'ready', progress: 1 });
+      poseBytes
+        .then(([pose]) => withFallback((d) => makeTask(PoseLandmarker, wasm, poseOptions(pose, d))))
+        .then((poseTask) => {
+          if (models?.face === faceTask) models = { ...models, pose: poseTask };
+          else poseTask.close();
+        })
+        .catch((err) => console.warn('[people] body model unavailable', err));
+      openCache().then((cache) => cache && pruneCache(cache, NAMES.map((n) => fileInfo(n).url))).catch(() => {});
     } catch (err) {
       console.error('[people] could not load MediaPipe', err);
       set({ status: 'error' });
@@ -114,14 +125,14 @@ export function detect(canvas, timestampMs) {
   if (!models) return null;
   const ts = nextTs(timestampMs);
   try {
-    return { face: models.face.detectForVideo(canvas, ts), pose: models.pose.detectForVideo(canvas, ts) };
+    return { face: models.face.detectForVideo(canvas, ts), pose: models.pose ? models.pose.detectForVideo(canvas, ts) : null };
   } catch (err) {
     console.error('[people] detector failed at runtime', err);
     const broken = models;
     models = null;
     for (const m of [broken.face, broken.pose]) {
       try {
-        m.close();
+        m?.close();
       } catch {
       }
     }
