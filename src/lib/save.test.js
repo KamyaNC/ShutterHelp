@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { photoName, savePhoto } from './save.js';
+import { photoName, savePhoto, savePhotos } from './save.js';
 import { createMemoryGallery } from './gallery-db.js';
 
 const blob = { type: 'image/jpeg', size: 10 };
@@ -45,4 +45,15 @@ test('the memory gallery keeps the newest photos first and caps the count', asyn
   assert.deepEqual(list.map((p) => p.createdAt), [4, 3, 2]);
   await g.remove(list[0].id);
   assert.equal((await g.list()).length, 2);
+});
+
+test('save all shares every photo in one sheet, or downloads each', async () => {
+  let shared = null;
+  const nav = { canShare: () => true, share: async (d) => (shared = d) };
+  const items = [{ blob, name: 'a.jpg' }, { blob, name: 'b.jpg' }];
+  assert.equal(await savePhotos(items, { nav, File: FakeFile }), 'shared');
+  assert.deepEqual(shared.files.map((f) => f.name), ['a.jpg', 'b.jpg']);
+  const got = [];
+  assert.equal(await savePhotos(items, { nav: {}, File: FakeFile, download: (_, n) => got.push(n) }), 'downloaded');
+  assert.deepEqual(got, ['a.jpg', 'b.jpg']);
 });

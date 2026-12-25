@@ -96,3 +96,10 @@ test('best frame: open eyes beat sharpness, then the sharpest wins', () => {
   );
   assert.equal(pickBest([{ sharpness: 1, blink: null }, { sharpness: 2, blink: null }]), 1);
 });
+
+test('pickBest prefers a frame the model does not call blurred', () => {
+  const blurred = { sharpness: 9, blink: 0.1, quality: { motion: 0.8, defocus: 0.1 } };
+  const clean = { sharpness: 3, blink: 0.1, quality: { motion: 0.1, defocus: 0.1 } };
+  assert.equal(pickBest([blurred, clean]), 1);
+  assert.equal(pickBest([{ ...blurred, blink: 0.9 }, { ...clean, blink: 0.9 }, { sharpness: 1, blink: 0.1 }]), 2);
+});

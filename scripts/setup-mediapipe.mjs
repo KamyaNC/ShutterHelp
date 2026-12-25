@@ -43,7 +43,7 @@ async function main() {
     console.log(`[mediapipe] ${name} downloaded`);
   }
 
-  for (const name of ['wasm/vision_wasm_internal.wasm', ...Object.keys(MODELS)]) {
+  for (const name of ['wasm/vision_wasm_module_internal.wasm', 'wasm/vision_wasm_internal.wasm', ...Object.keys(MODELS)]) {
     const src = join(out, name);
     if (!existsSync(src)) continue;
     await writeFile(`${src}.gz.bin`, gzipSync(await readFile(src), { level: 9 }));

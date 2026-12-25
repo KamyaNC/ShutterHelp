@@ -3,10 +3,8 @@ const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 export function analyzeFrame(image, { gain = 1 } = {}) {
   const { data, width, height } = image;
   const n = width * height;
-  const histogram = new Array(32).fill(0);
   const rowMean = new Float64Array(height);
   let sum = 0;
-  let low = 0;
   let high = 0;
   let sunX = 0;
   let sunY = 0;
@@ -18,8 +16,6 @@ export function analyzeFrame(image, { gain = 1 } = {}) {
       const i = (y * width + x) * 4;
       const l = Math.min(255, luma(data[i], data[i + 1], data[i + 2]) * gain);
       rowSum += l;
-      histogram[Math.min(31, l >> 3)]++;
-      if (l <= 8) low++;
       if (l >= 250) {
         high++;
         sunX += x;
@@ -47,9 +43,7 @@ export function analyzeFrame(image, { gain = 1 } = {}) {
 
   return {
     mean: sum / n / 255,
-    clipLow: low / n,
     clipHigh: high / n,
-    histogram: histogram.map((c) => c / n),
     horizon: { y: bestRow / height, confidence: Math.min(1, best / 40) },
     sun: sunFound
       ? { found: true, x: (sunX / sunCount + 0.5) / width, y: (sunY / sunCount + 0.5) / height }
@@ -66,19 +60,17 @@ export function measureRegion(image, box, { gain = 1 } = {}) {
   let n = 0;
   let sum = 0;
   let high = 0;
-  let low = 0;
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const i = (y * width + x) * 4;
       const l = Math.min(255, luma(data[i], data[i + 1], data[i + 2]) * gain);
       sum += l;
       if (l >= 250) high++;
-      if (l <= 8) low++;
       n++;
     }
   }
   if (!n) return null;
-  return { mean: sum / n / 255, clipHigh: high / n, clipLow: low / n };
+  return { mean: sum / n / 255, clipHigh: high / n };
 }
 
 export function skinBox(features) {

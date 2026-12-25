@@ -24,12 +24,14 @@ dependencies = [
 
 [project.scripts]
 sh-voice = "shutterml.voice_clips:main"
+sh-voice-serve = "shutterml.voice_clips:serve"
 sh-filter = "shutterml.people:main"
 sh-framing-study = "shutterml.framing_study:main"
 sh-framing-report = "shutterml.framing_report:main"
 sh-skin-exposure = "shutterml.skin_exposure:main"
 sh-exposure-audit = "shutterml.exposure_data:main"
 sh-train-exposure = "shutterml.exposure_train:main"
+sh-train-blur = "shutterml.blur_quality:main"
 
 [build-system]
 requires = ["uv_build>=0.10.7,<0.11.0"]

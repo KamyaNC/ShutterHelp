@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
 import { haptic } from '../lib/haptics.js';
+import Sheet, { Toggle } from './Sheet.jsx';
 
 const GRIDS = [
   { id: 'thirds', label: 'Thirds' },
@@ -21,157 +21,84 @@ const CAMERA_SETUPS = [
   { id: 'stand', label: 'Stand' },
 ];
 
-function Toggle({ id, label, hint, checked, onChange, disabled }) {
+// One choice out of a few, shown side by side.
+function Choice({ label, hint, options, value, onPick }) {
   return (
-    <label className="row toggle-row" htmlFor={id}>
+    <div className="row">
       <span className="row-text">
         <span className="row-label">{label}</span>
-        <span className="row-hint">{hint}</span>
+        {hint && <span className="row-hint">{hint}</span>}
       </span>
-      <input
-        id={id}
-        type="checkbox"
-        switch=""
-        role="switch"
-        className="switch"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => {
-          haptic('tick');
-          onChange(e.target.checked);
-        }}
-      />
-    </label>
+      <div className="seg" role="radiogroup" aria-label={label}>
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={value === option.id}
+            className={value === option.id ? 'on' : ''}
+            onClick={() => {
+              haptic('tick');
+              onPick(option.id);
+            }}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
 export default function SettingsSheet({ open, onClose, settings, update, voiceSupported, exposure, onEv, tiltNeedsPermission, onEnableTilt }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
+  const auto = settings.cameraMode === 'auto';
 
   return (
-    <dialog
-      ref={ref}
-      className="sheet"
-      aria-labelledby="sheet-title"
-      onClose={onClose}
-      onClick={(e) => e.target === ref.current && onClose()}
-    >
-      <div className="sheet-body">
-        <div className="sheet-head">
-          <h2 id="sheet-title">Camera</h2>
-          <button type="button" className="text-btn" onClick={onClose}>
-            Done
-          </button>
-        </div>
+    <Sheet open={open} onClose={onClose} titleId="sheet-title" title="Settings" closeLabel="Done">
+      <Choice label="Camera mode" hint="Manual turns off coaching and automatic controls" options={CAMERA_MODES} value={settings.cameraMode} onPick={(cameraMode) => update({ cameraMode })} />
 
-        <div className="row">
-          <span className="row-text">
-            <span className="row-label">Camera mode</span>
-            <span className="row-hint">Manual turns off coaching and automatic controls</span>
-          </span>
-          <div className="seg" role="radiogroup" aria-label="Camera mode">
-            {CAMERA_MODES.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={settings.cameraMode === option.id}
-                className={settings.cameraMode === option.id ? 'on' : ''}
-                onClick={() => {
-                  haptic('tick');
-                  update({ cameraMode: option.id });
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {settings.cameraMode === 'auto' && <Toggle
+      <section className="group">
+        <h3>Taking the photo</h3>
+        {auto && <Toggle
           id="t-capture"
           label="Auto-capture"
           hint="Takes the photo when the frame is right and their eyes are open"
           checked={settings.autoCapture}
           onChange={(v) => update({ autoCapture: v })}
         />}
-        {settings.cameraMode === 'auto' && <Toggle
+        {auto && <Toggle
+          id="t-steady"
+          label="Shaky hands"
+          hint="Waits for a still moment and takes a longer burst"
+          checked={settings.steady}
+          onChange={(v) => update({ steady: v })}
+        />}
+        {auto && <Choice label="Expression" hint="Smile asks for one and waits a moment" options={EXPRESSIONS} value={settings.expression} onPick={(expression) => update({ expression })} />}
+        {auto && <Choice label="Camera setup" hint="Choose Stand if the phone is propped up" options={CAMERA_SETUPS} value={settings.cameraSetup} onPick={(cameraSetup) => update({ cameraSetup })} />}
+        {auto && <Toggle
+          id="t-ask"
+          label="Ask what we are shooting"
+          hint="Opens the mode list each time the camera starts"
+          checked={settings.askMode}
+          onChange={(v) => update({ askMode: v })}
+        />}
+      </section>
+      <section className="group">
+        <h3>Light and picture</h3>
+        {auto && <Toggle
           id="t-exposure"
           label="Auto exposure"
-          hint="Meters the face and sets the light"
+          hint="Sets the brightness for the face"
           checked={settings.autoExposure}
           onChange={(v) => update({ autoExposure: v })}
         />}
-        {settings.cameraMode === 'auto' && <Toggle
+        {auto && <Toggle
           id="t-look"
           label="Auto look"
           hint="Picks the colour look from the light around you"
           checked={settings.autoLook}
           onChange={(v) => update({ autoLook: v })}
         />}
-        {settings.cameraMode === 'auto' && <Toggle
-          id="t-voice"
-          label="Voice guide"
-          hint={voiceSupported ? 'Says each instruction out loud' : 'This browser cannot speak'}
-          checked={settings.voice && voiceSupported}
-          onChange={(v) => update({ voice: v })}
-          disabled={!voiceSupported}
-        />}
-
-        {settings.cameraMode === 'auto' && <div className="row">
-          <span className="row-text">
-            <span className="row-label">Camera setup</span>
-            <span className="row-hint">Auto detects a fixed view; choose Stand to force subject directions</span>
-          </span>
-          <div className="seg" role="radiogroup" aria-label="Camera setup">
-            {CAMERA_SETUPS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={settings.cameraSetup === option.id}
-                className={settings.cameraSetup === option.id ? 'on' : ''}
-                onClick={() => {
-                  haptic('tick');
-                  update({ cameraSetup: option.id });
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>}
-
-        {settings.cameraMode === 'auto' && <div className="row">
-          <span className="row-text">
-            <span className="row-label">Expression</span>
-            <span className="row-hint">Smile waits briefly; Natural and Off never ask</span>
-          </span>
-          <div className="seg" role="radiogroup" aria-label="Expression">
-            {EXPRESSIONS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={settings.expression === option.id}
-                className={settings.expression === option.id ? 'on' : ''}
-                onClick={() => {
-                  haptic('tick');
-                  update({ expression: option.id });
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>}
-
         {(settings.cameraMode === 'manual' || !settings.autoExposure) && (
           <label className="row ev-row" htmlFor="ev">
             <span className="row-text">
@@ -192,30 +119,7 @@ export default function SettingsSheet({ open, onClose, settings, update, voiceSu
             />
           </label>
         )}
-
-        <div className="row">
-          <span className="row-text">
-            <span className="row-label">Grid</span>
-          </span>
-          <div className="seg" role="radiogroup" aria-label="Grid">
-            {GRIDS.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                role="radio"
-                aria-checked={settings.grid === g.id}
-                className={settings.grid === g.id ? 'on' : ''}
-                onClick={() => {
-                  haptic('tick');
-                  update({ grid: g.id });
-                }}
-              >
-                {g.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
+        <Choice label="Grid" options={GRIDS} value={settings.grid} onPick={(grid) => update({ grid })} />
         {tiltNeedsPermission && (
           <div className="row">
             <span className="row-text">
@@ -227,7 +131,34 @@ export default function SettingsSheet({ open, onClose, settings, update, voiceSu
             </button>
           </div>
         )}
-      </div>
-    </dialog>
+      </section>
+      <section className="group">
+        <h3>Voice and assistant</h3>
+        {auto && <Toggle
+          id="t-voice"
+          label="Voice guide"
+          hint={voiceSupported ? 'Says each instruction out loud' : 'This browser cannot speak'}
+          checked={settings.voice && voiceSupported}
+          onChange={(v) => update({ voice: v })}
+          disabled={!voiceSupported}
+        />}
+        <Toggle
+          id="t-assistant"
+          label="Assistant"
+          hint="Only open questions go to Groq AI, plus a small picture if you ask about looks."
+          checked={settings.assistant}
+          onChange={(v) => update({ assistant: v })}
+        />
+        {settings.assistant && (
+          <Toggle
+            id="t-opentalk"
+            label="Open conversation"
+            hint="Light questions that are not about photos may go to Groq too, words only."
+            checked={settings.openTalk}
+            onChange={(v) => update({ openTalk: v })}
+          />
+        )}
+      </section>
+    </Sheet>
   );
 }

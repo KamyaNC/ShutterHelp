@@ -1,9 +1,26 @@
+import { POSE_TALK_LINES } from './pose-talk.js';
 import { forSelfie } from './framing.js';
 import { placedLines } from './placed.js';
 import { speakable } from './voice-pick.js';
+import { MODE_LINES } from './modes.js';
+import { COACH_LINES } from './humanize.js';
+import { CHAT_LINES } from './chat.js';
+import { FRESH_LINES } from './fresh.js';
+import { FRIEND_LINES } from './friend.js';
+import { VIEW_LINES } from './view-talk.js';
+import { ANSWER_LINES } from './assistant.js';
+import { ASSISTANT_LINES } from './assistant-lines.js';
+import { MOTION_VOICE_LINES } from './motion-coach.js';
+import { POSE_VOICE_LINES } from './pose-coach.js';
 
 const LITTLE = ['', ' a little'];
 export const LEARNED_LINE = 'Got you. Step back for the photo';
+export const EXTRA_LINES = [
+  'Hold the phone steady',
+  'Hold still for a moment',
+  'Out of focus: tap the face or step back a little',
+  'Lovely. Now smile',
+];
 const JOINTS = ['shoulders', 'waist', 'knees', 'ankles'];
 
 function rearLines() {
@@ -41,7 +58,7 @@ function rearLines() {
 export function allVoiceLines() {
   const rear = rearLines();
   const selfie = rear.map((text) => forSelfie({ text }).text);
-  return [...new Set([...rear, ...selfie, ...placedLines(), LEARNED_LINE].map(speakable))];
+  return [...new Set([...rear, ...selfie, ...placedLines(), LEARNED_LINE, ...EXTRA_LINES, ...MODE_LINES, ...ANSWER_LINES, ...ASSISTANT_LINES, ...MOTION_VOICE_LINES, ...POSE_VOICE_LINES, ...POSE_TALK_LINES, ...COACH_LINES, ...VIEW_LINES, ...FRIEND_LINES, ...FRESH_LINES, ...CHAT_LINES].map(speakable))];
 }
 
 function hash(text) {

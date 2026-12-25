@@ -36,11 +36,6 @@ export const SHOTS = {
   },
 };
 
-export const SHOT_LIST = [
-  { id: 'auto', label: 'Auto' },
-  ...['headshot', 'closeup', 'half', 'threeQuarter', 'full'].map((id) => SHOTS[id]),
-];
-
 export const orientationOf = (width, height) => (height >= width ? 'upright' : 'wide');
 
 const mid = ([lo, hi]) => (lo + hi) / 2;

@@ -14,16 +14,24 @@ export const DEFAULT_SETTINGS = {
   expression: 'natural',
   cameraMode: 'auto',
   cameraSetup: 'auto',
+  askMode: true,
+  steady: false,
+  handsFree: false,
+  voiceName: 'male',
+  assistant: true,
+  openTalk: false, // small talk may go to the cloud AI: only if the user wants that
+  poseIdeas: true,
 };
 
 const VALID = {
   look: new Set(LOOKS.map((l) => l.id)),
   facing: new Set(['environment', 'user']),
   grid: new Set(['off', 'thirds', 'golden']),
-  shotId: new Set(['auto', 'headshot', 'closeup', 'half', 'threeQuarter', 'full']),
+  shotId: new Set(['auto']),
   expression: new Set(['smile', 'natural', 'off']),
   cameraMode: new Set(['auto', 'manual']),
-  cameraSetup: new Set(['auto', 'handheld', 'stand']),
+  cameraSetup: new Set(['auto', 'handheld', 'stand', 'motion']),
+  voiceName: new Set(['male']),
 };
 
 export function loadSettings(storage) {

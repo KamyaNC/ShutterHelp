@@ -19,7 +19,7 @@ test('every line the engine can speak is in the list, rear and selfie', () => {
   ]) {
     assert.ok(lines.has(speakable(t)), t);
   }
-  assert.ok(lines.size >= 50 && lines.size <= 120, `size ${lines.size}`);
+  assert.ok(lines.size >= 50 && lines.size <= 540, `size ${lines.size}`);
 });
 
 test('waiting and no-person lines are not recorded (they are never spoken)', () => {

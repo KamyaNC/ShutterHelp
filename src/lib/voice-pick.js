@@ -1,3 +1,5 @@
+import { spokenForm } from './spoken.js';
+
 const NOVELTY = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|junior|organ|pipe organ|princess|ralph|superstar|trinoids|whisper|wobble|zarvox|fred)\b/i;
 const ROBOTIC = /espeak|compact|festival|mbrola/i;
 const PREMIUM = /premium|enhanced|neural|natural|siri/i;
@@ -33,17 +35,13 @@ export function pickVoice(voices, lang) {
   return bestScore > -1000 ? best : null;
 }
 
-const GENTLE = {
-  'Perfect. Hold it': 'Perfect. Hold it right there.',
-  'The face is too dark': 'A little more light on the face, please.',
-  'The face is too bright': 'The face is a bit bright.',
-  'Too dark': 'It’s a little dark.',
-  'Too bright': 'It’s a little bright.',
-  'Raise the phone to eye level': 'Bring the phone up to eye level.',
-};
+const MALE = /\b(aaron|alex|andrew|arthur|brian|christopher|daniel|david|davis|eddy|eric|evan|george|gordon|guy|james|mark|nathan|oliver|prabhat|ravi|reed|rishi|ryan|thomas|tom|male)\b/i;
+
+// The last-resort browser voice must be a man's too; with none installed the line stays unspoken.
+export function maleVoices(voices) {
+  return [...(voices ?? [])].filter((v) => MALE.test(v.name ?? '') && !/female/i.test(v.name));
+}
 
 export function speakable(text) {
-  if (!text) return text;
-  if (GENTLE[text]) return GENTLE[text];
-  return /[.!?…]$/.test(text) ? text : `${text}.`;
+  return spokenForm(text);
 }

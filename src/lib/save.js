@@ -15,20 +15,21 @@ function browserDownload(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-export async function savePhoto(
-  blob,
-  name,
+export const savePhoto = (blob, name, deps) => savePhotos([{ blob, name }], deps);
+
+export async function savePhotos(
+  items,
   { nav = globalThis.navigator, File: FileCtor = globalThis.File, download = browserDownload } = {},
 ) {
-  const file = new FileCtor([blob], name, { type: 'image/jpeg' });
-  if (nav?.canShare?.({ files: [file] })) {
+  const files = items.map(({ blob, name }) => new FileCtor([blob], name, { type: 'image/jpeg' }));
+  if (files.length && nav?.canShare?.({ files })) {
     try {
-      await nav.share({ files: [file] });
+      await nav.share({ files });
       return 'shared';
     } catch (e) {
       if (e?.name === 'AbortError') return 'cancelled';
     }
   }
-  download(blob, name);
+  items.forEach(({ blob, name }) => download(blob, name));
   return 'downloaded';
 }

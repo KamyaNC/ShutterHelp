@@ -8,7 +8,6 @@ const newId = () => `${Date.now().toString(36)}-${(nextId++).toString(36)}`;
 export function createMemoryGallery(max = MAX_PHOTOS) {
   let photos = [];
   return {
-    persistent: false,
     async list() {
       return photos.slice();
     },
@@ -50,7 +49,6 @@ export async function openGallery(max = MAX_PHOTOS) {
   const store = (mode) => db.transaction(STORE, mode).objectStore(STORE);
   const list = async () => (await req(store('readonly').getAll())).sort((a, b) => b.createdAt - a.createdAt);
   return {
-    persistent: true,
     list,
     async add(blob, meta = {}) {
       const photo = { id: newId(), blob, createdAt: Date.now(), ...meta };
