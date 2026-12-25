@@ -182,32 +182,60 @@ export function centerPatch(image, size) {
   return out;
 }
 
+// 3x3 convolution, stride 2, zero padding, ReLU. The border of zeros in `pad` removes the
+// bounds checks from the inner loop, which makes it several times faster.
 function conv(input, size, cin, layer, cout) {
+  const P = size + 2;
+  const pad = new Float32Array(cin * P * P);
+  for (let c = 0; c < cin; c++) {
+    for (let y = 0; y < size; y++) {
+      const from = (c * size + y) * size;
+      pad.set(input.subarray(from, from + size), (c * P + y + 1) * P + 1);
+    }
+  }
   const out = Math.ceil(size / 2);
   const res = new Float32Array(cout * out * out);
   const { w, b } = layer;
   for (let o = 0; o < cout; o++) {
-    for (let y = 0; y < out; y++) {
-      for (let x = 0; x < out; x++) {
-        let acc = b[o];
-        for (let c = 0; c < cin; c++) {
-          const base = (o * cin + c) * 9;
-          const plane = c * size * size;
-          for (let ky = 0; ky < 3; ky++) {
-            const iy = 2 * y + ky - 1;
-            if (iy < 0 || iy >= size) continue;
-            for (let kx = 0; kx < 3; kx++) {
-              const ix = 2 * x + kx - 1;
-              if (ix < 0 || ix >= size) continue;
-              acc += w[base + ky * 3 + kx] * input[plane + iy * size + ix];
-            }
-          }
+    const plane = res.subarray(o * out * out, (o + 1) * out * out);
+    plane.fill(b[o]);
+    for (let c = 0; c < cin; c++) {
+      const k = (o * cin + c) * 9;
+      const w0 = w[k], w1 = w[k + 1], w2 = w[k + 2], w3 = w[k + 3], w4 = w[k + 4];
+      const w5 = w[k + 5], w6 = w[k + 6], w7 = w[k + 7], w8 = w[k + 8];
+      for (let y = 0; y < out; y++) {
+        let i = (c * P + 2 * y) * P;
+        let j = y * out;
+        for (let x = 0; x < out; x++, i += 2, j++) {
+          const m = i + P;
+          const n = m + P;
+          plane[j] +=
+            w0 * pad[i] + w1 * pad[i + 1] + w2 * pad[i + 2] +
+            w3 * pad[m] + w4 * pad[m + 1] + w5 * pad[m + 2] +
+            w6 * pad[n] + w7 * pad[n + 1] + w8 * pad[n + 2];
         }
-        res[(o * out + y) * out + x] = acc > 0 ? acc : 0;
       }
     }
+    for (let j = 0; j < plane.length; j++) if (plane[j] < 0) plane[j] = 0;
   }
   return { data: res, size: out };
+}
+
+// Version 3 models read two planes: the patch and its Laplacian (edge pixels repeated), where blur shows.
+function withLaplacian(patch, size) {
+  const out = new Float32Array(2 * size * size);
+  out.set(patch);
+  for (let y = 0; y < size; y++) {
+    const up = y > 0 ? -size : 0;
+    const down = y < size - 1 ? size : 0;
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const left = x > 0 ? 1 : 0;
+      const right = x < size - 1 ? 1 : 0;
+      out[size * size + i] = patch[i - left] + patch[i + right] + patch[i + up] + patch[i + down] - 4 * patch[i];
+    }
+  }
+  return out;
 }
 
 function dense(x, { w, b }, outN) {
@@ -221,7 +249,7 @@ function dense(x, { w, b }, outN) {
 }
 
 export function predictQuality(model, features, patch) {
-  let h = patch;
+  let h = model.channels[0] === 2 ? withLaplacian(patch, model.patch) : patch;
   let size = model.patch;
   model.convs.forEach((layer, i) => {
     const r = conv(h, size, model.channels[i], layer, model.channels[i + 1]);
@@ -234,6 +262,14 @@ export function predictQuality(model, features, patch) {
     let s = 0;
     for (let i = 0; i < size * size; i++) s += h[c * size * size + i];
     pooled.push(s / (size * size));
+  }
+  // Version 3 adds the strongest response of each channel after the averages.
+  if (model.version >= 3) {
+    for (let c = 0; c < cLast; c++) {
+      let max = 0; // after ReLU nothing is below zero
+      for (let i = 0; i < size * size; i++) if (h[c * size * size + i] > max) max = h[c * size * size + i];
+      pooled.push(max);
+    }
   }
   const z = features.map((f, i) => (f - model.mean[i]) / model.std[i]);
   const hidden = dense([...pooled, ...z], model.fc1, model.hidden).map((v) => (v > 0 ? v : 0));

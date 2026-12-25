@@ -28,28 +28,25 @@ export default function CameraTop({ onBack, mode, onMode, scene, onSettings, mic
       </span>
 
       <span className="cam-top-end">
-        {assistant && (
-          <button
-            type="button"
-            className={`glass icon-btn ai-btn${assistant.on ? ' on' : ''}`}
-            onClick={assistant.onToggle}
-            aria-pressed={assistant.on}
-            aria-label={assistant.on ? 'Turn the smart assistant off' : 'Turn the smart assistant on'}
-          >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
-              <path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
-              {!assistant.on && <path d="M4 4l16 16" />}
-            </svg>
-          </button>
-        )}
+        <button
+          type="button"
+          className={`glass icon-btn ai-btn${assistant.on ? ' on' : ''}`}
+          onClick={assistant.onToggle}
+          aria-pressed={assistant.on}
+          aria-label={assistant.on ? 'Turn the assistant off' : 'Turn the assistant on'}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3.5V17h-2A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z" />
+            {!assistant.on && <path d="M4 4l16 16" />}
+          </svg>
+        </button>
         {mic.supported && (
           <button
             type="button"
             className={`glass icon-btn mic-btn${mic.on ? ' on' : ''}`}
             onClick={mic.onToggle}
             aria-pressed={mic.on}
-            aria-label={mic.on ? 'Stop listening' : 'Talk to the camera'}
+            aria-label={mic.blocked ? 'Microphone is blocked' : mic.on ? 'Stop listening' : 'Talk to the camera'}
           >
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
               <rect x="9" y="3" width="6" height="11" rx="3" />

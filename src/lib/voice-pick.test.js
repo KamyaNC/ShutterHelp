@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickVoice, speakable } from './voice-pick.js';
+import { maleVoices, pickVoice, speakable } from './voice-pick.js';
 
 const v = (name, lang = 'en-US', localService = true) => ({ name, lang, localService });
 
@@ -26,7 +26,19 @@ test('nothing to pick from gives null', () => {
 });
 
 test('spoken lines are gentler than the on-screen ones', () => {
-  assert.equal(speakable('Perfect. Hold it'), 'Perfect... hold it right there.');
-  assert.equal(speakable('Step back a little'), 'Step back... just a little.');
+  assert.equal(speakable('Perfect. Hold it'), 'Perfect, hold it right there.');
+  assert.equal(speakable('Step back a little'), 'Step back, just a little.');
   assert.equal(speakable('The face is too dark'), 'A little more light on the face, please.');
+});
+
+test('the browser fallback never uses a female voice', () => {
+  const voices = [v('Samantha'), v('Google UK English Female', 'en-GB'), v('Daniel', 'en-GB'), v('Google UK English Male', 'en-GB')];
+  assert.deepEqual(maleVoices(voices).map((x) => x.name), ['Daniel', 'Google UK English Male']);
+  assert.equal(pickVoice(maleVoices([v('Samantha')]), 'en-US'), null);
+});
+
+test('no line is spoken with a trailing-off pause', () => {
+  assert.equal(speakable('Hmm... nearly... I think... Now hold…'), 'Hmm, nearly, I think. Now hold.');
+  assert.equal(speakable('Ready?... Let me look...'), 'Ready? Let me look.');
+  assert.equal(speakable('I will wait. It is dark'), "I'll wait. It's dark.");
 });

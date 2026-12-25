@@ -37,6 +37,7 @@ export function buildFeatures({ face, blendshapes, pose }) {
     headTop: null,
     faceBox: null,
     yaw: null,
+    roll: null,
     pitchRatio: null,
     blink: null,
     smile: null,
@@ -70,6 +71,7 @@ export function buildFeatures({ face, blendshapes, pose }) {
       headTop: forehead.y - HAIR_ABOVE_FOREHEAD * faceH,
       faceBox: { x: minX, y: forehead.y, w: maxX - minX, h: faceH },
       yaw: (nose.x - (cl.x + cr.x) / 2) / Math.max(1e-6, (cr.x - cl.x) / 2),
+      roll: (Math.atan2(face[263].y - face[33].y, face[263].x - face[33].x) * 180) / Math.PI, // the head to one side, degrees
       pitchRatio: (nose.y - eyes.y) / Math.max(1e-6, chin.y - eyes.y),
     });
     if (blendshapes) {

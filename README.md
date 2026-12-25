@@ -28,7 +28,12 @@ For the voice assistant, put a Groq API key in `.env.local` (git-ignored; never 
 
 ```bash
 echo 'GROQ_API_KEY=gsk_…' > .env.local
-npm run voice:orpheus -- --voice=female   # re-record coaching lines in the Orpheus voice
+```
+
+After changing any spoken line, record the new ones (needs `uv` and `ffmpeg`):
+
+```bash
+node scripts/voice-record.mjs
 ```
 
 The key stays on the server (`server/`); the phone only talks to `/api/ai/*`.

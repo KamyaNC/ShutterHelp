@@ -15,10 +15,6 @@ export function createShakeMeter({ limit = SHAKE_DEG_PER_S, windowMs = WINDOW_MS
     } else calmSince = null;
     return { rms, shaking: calmSince == null || t - calmSince < calmMs };
   }
-  update.reset = () => {
-    samples.length = 0;
-    calmSince = null;
-  };
   return update;
 }
 

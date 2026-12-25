@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHumanCoach, GAP_MS, OVERSHOOT_LINE, PROGRESS_LINES, REPEAT_LINES, REPEAT_MS, SETTLE_MS, SETTLED_LINES } from './humanize.js';
+import { createHumanCoach, GAP_MS, OVERSHOOT_LINE, PROGRESS_LINES, REPEAT_LINES, REPEAT_MS, SETTLE_MS, SETTLED_LINES, COACH_LINES, OPPOSITE_MS, VARIANTS } from './humanize.js';
 
 const right = { direction: 'right', check: 'horizontal', text: 'Pan right a little' };
 const left = { direction: 'left', check: 'horizontal', text: 'Pan left a little' };
@@ -29,20 +29,19 @@ test('says "a bit more" instead of repeating when the user is getting closer', (
   assert.ok(PROGRESS_LINES.includes(c(right, { t, score: 0.6 })));
 });
 
-test('a stuck instruction is nudged gently, less and less often, then left alone', () => {
+test('an ignored tip is said once more in other words, then dropped', () => {
   const c = createHumanCoach();
   c(right, { t: 0, score: 0.2 });
   assert.equal(c(right, { t: SETTLE_MS, score: 0.2 }), 'Pan right a little');
   let t = SETTLE_MS + REPEAT_MS;
-  assert.ok(REPEAT_LINES.includes(c(right, { t, score: 0.2 })));
-  assert.equal(c(right, { t: t + REPEAT_MS, score: 0.2 }), null, 'backs off: waits twice as long');
-  t += 2 * REPEAT_MS;
-  assert.ok(REPEAT_LINES.includes(c(right, { t, score: 0.2 })));
+  assert.ok(VARIANTS['Pan right a little'].includes(c(right, { t, score: 0.2 })));
+  // Every tenth of a second for the two minutes after the reminder, then for much longer.
+  for (let ms = 100; ms <= 120000; ms += 100) assert.equal(c(right, { t: t + ms, score: 0.2 }), null, 'no second reminder');
   for (let k = 1; k <= 20; k++) assert.equal(c(right, { t: t + k * 10 * REPEAT_MS, score: 0.2 }), null, 'never nags');
 });
 
 test('no line sounds intimate or pushy', () => {
-  const all = [...PROGRESS_LINES, ...REPEAT_LINES, ...SETTLED_LINES, OVERSHOOT_LINE].join(' ').toLowerCase();
+  const all = [...PROGRESS_LINES, ...REPEAT_LINES, ...SETTLED_LINES, ...COACH_LINES, OVERSHOOT_LINE].join(' ').toLowerCase();
   for (const w of ['keep going', 'lovely', 'oops', 'baby', 'sexy', 'gorgeous']) assert.ok(!all.includes(w), w);
 });
 
@@ -51,7 +50,8 @@ test('an overshoot gets "too far, come back" instead of a robotic opposite order
   c(right, { t: 0 });
   c(right, { t: SETTLE_MS });
   c(left, { t: SETTLE_MS + 500 });
-  assert.equal(c(left, { t: SETTLE_MS + 500 + SETTLE_MS }), OVERSHOOT_LINE);
+  assert.equal(c(left, { t: SETTLE_MS + 500 + SETTLE_MS }), null, 'never the other way straight after');
+  assert.equal(c(left, { t: SETTLE_MS + OPPOSITE_MS }), OVERSHOOT_LINE);
 });
 
 test('a quick flicker to the opposite direction is never spoken', () => {

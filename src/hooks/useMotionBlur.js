@@ -8,8 +8,15 @@ const MAX_SIDE = 1600;
 const STEP_PX = 2; // largest gap between in-between copies: keeps streaks smooth
 const MAX_SUB = 16;
 
-const nextFrame = (video) =>
+const FRAME_GAP_MS = 25; // a 60 a second camera gives every other picture: the pan is followed for as long as at 30
+
+const anyFrame = (video) =>
   new Promise((resolve) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => resolve()) : requestAnimationFrame(() => resolve())));
+
+async function nextFrame(video, since) {
+  do await anyFrame(video);
+  while (performance.now() - since < FRAME_GAP_MS);
+}
 
 // Simulated slow shutter: averages consecutive frames while the phone pans, then lays the
 // sharp last frame back over the person so they stay crisp against the streaked background.
@@ -37,7 +44,7 @@ async function stackBlur(video, { frames = STACK_FRAMES, gain = 1, faceBox, onFr
   const octx = one.getContext('2d');
   let last = performance.now();
   for (let i = 0; i < frames; i++) {
-    await nextFrame(video);
+    await nextFrame(video, last);
     const t = performance.now();
     const r = onFrame?.() ?? { vx: 0, vy: 0 };
     const dt = i === 0 ? 0 : (t - last) / 1000;
@@ -77,10 +84,10 @@ async function stackBlur(video, { frames = STACK_FRAMES, gain = 1, faceBox, onFr
   return out;
 }
 
-export function useMotionBlur({ active, selfie = false, videoRef, say, speaking, getFaceBox, getGain, onShot }) {
+export function useMotionBlur({ active, selfie = false, videoRef, say, quiet, getFaceBox, getGain, onShot }) {
   const [text, setText] = useState(MOTION_TEXT.start);
   const cb = useRef({});
-  cb.current = { say, speaking, getFaceBox, getGain, onShot };
+  cb.current = { say, quiet, getFaceBox, getGain, onShot };
 
   useEffect(() => {
     if (!active) return undefined;
@@ -110,15 +117,16 @@ export function useMotionBlur({ active, selfie = false, videoRef, say, speaking,
     };
 
     const loop = async () => {
+      let last = 0;
       while (!stop) {
         const video = videoRef.current;
-        if (video) await nextFrame(video);
+        if (video) await nextFrame(video, last);
         else await new Promise((r) => setTimeout(r, 100));
         if (stop) break;
-        const t = performance.now();
+        const t = (last = performance.now());
         const reading = sample(t);
         if (!reading || shooting) continue;
-        const step = coach(reading, t);
+        const step = coach(reading, t, { quiet: cb.current.quiet?.() });
         show(step.text);
         if (step.say) cb.current.say(step.say);
         if (step.shoot) {

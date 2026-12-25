@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS = {
   handsFree: false,
   voiceName: 'male',
   assistant: true,
+  openTalk: false, // small talk may go to the cloud AI: only if the user wants that
   poseIdeas: true,
 };
 

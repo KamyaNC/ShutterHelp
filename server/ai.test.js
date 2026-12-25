@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captionOf, cleanReply, failedGeneration, gateActions, parseActions, parseReply, parseScene, validImage } from './ai.js';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { captionOf, cleanReply, createTts, failedGeneration, gateActions, parseActions, parseReply, parseScene, validImage } from './ai.js';
 
 test('replies are short enough for one spoken breath and end on a sentence', () => {
   const long = 'Lovely light here. '.repeat(20);
@@ -80,4 +83,22 @@ test('paraphrased look and brightness requests survive the intent gate', () => {
   const acts = [{ name: 'set_look', args: { look: 'warm' } }, { name: 'set_brightness', args: { direction: 'up' } }];
   assert.equal(gateActions(acts, 'it looks a bit gloomy can you lighten it up and add some warmth').length, 2);
   assert.deepEqual(parseActions([{ function: { name: 'set_brightness', arguments: '{"direction":"sideways"}' } }]), []);
+});
+
+test('a request for the recorded voice is never answered by another one', async () => {
+  await assert.rejects(createTts('key', '/nonexistent')('Take a step back.', 'male', 'kokoro'), { status: 503 });
+});
+
+test('a dropped line is skipped only when nobody is still waiting for it', async () => {
+  const seen = [];
+  const local = async (_text, _voice, abandoned) => {
+    await new Promise((r) => setTimeout(r, 20));
+    seen.push(abandoned());
+    return Buffer.from('wav');
+  };
+  const dir = await mkdtemp(join(tmpdir(), 'sh-tts-'));
+  const speak = createTts('key', dir, { local });
+  await Promise.all([speak('One.', 'male', 'kokoro', () => true), speak('One.', 'male', 'kokoro', () => false)]);
+  await speak('Two.', 'male', 'kokoro', () => true);
+  assert.deepEqual(seen, [false, true]);
 });

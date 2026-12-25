@@ -1,7 +1,7 @@
 const R = 44;
 const C = 2 * Math.PI * R;
 
-export default function ShutterRow({ onShutter, holdProgress, ready, latest, onOpenLatest, canSwitch, selfie, onSwitch }) {
+export default function ShutterRow({ onShutter, holdProgress, ready, latest, onOpenLatest, canSwitch, selfie, onSwitch, shooting }) {
   return (
     <div className="shutter-row">
       <button
@@ -16,7 +16,7 @@ export default function ShutterRow({ onShutter, holdProgress, ready, latest, onO
 
       <button
         type="button"
-        className={`shutter ${ready ? 'shutter-ready' : ''}`}
+        className={`shutter ${ready ? 'shutter-ready' : ''}${shooting ? ' shooting' : ''}`}
         onClick={onShutter}
         aria-label="Take photo"
       >
@@ -35,7 +35,7 @@ export default function ShutterRow({ onShutter, holdProgress, ready, latest, onO
 
       <button
         type="button"
-        className="glass icon-btn switch-btn"
+        className={`glass icon-btn switch-btn${selfie ? ' front' : ''}`}
         onClick={onSwitch}
         hidden={!canSwitch}
         aria-label={selfie ? 'Switch to the back camera' : 'Switch to the selfie camera'}

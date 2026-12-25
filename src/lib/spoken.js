@@ -25,6 +25,7 @@ const EXACT = {
   'Sorry, I did not catch that': "Sorry... I didn't quite catch that.",
   "That's it. Hold it right there": "That's it... hold it right there.",
   'I can only help with taking photos': "Sorry... I can only help with taking photos.",
+  'Please set the phone up straight': "The phone's leaning a little. Could you straighten it?",
 };
 
 const RULES = [
@@ -34,13 +35,36 @@ const RULES = [
   [/^Tilt the phone (up|down) a little$/, (_, d) => `Tilt the phone ${d}... just a little.`],
   [/^(Bring the phone|Hold the phone) a little (closer|further away)$/, (_, v, d) => `${v} ${d}... just a little.`],
   [/^The frame cuts at the (\w+): (.+)$/, (_, j, rest) => `The frame cuts at the ${j}... ${rest}.`],
+  [/^Please set the phone up more to your (left|right)$/, (_, d) => `Could you move the phone a bit to your ${d}?`],
+  [/^Please set the phone up a little to your (left|right)$/, (_, d) => `Could you nudge the phone a little to your ${d}?`],
+  [/^Please set the phone up (higher|lower)$/, (_, d) => `Could you set the phone a bit ${d}?`],
+  [/^Please set the phone up a little (higher|lower)$/, (_, d) => `Could you put the phone just a touch ${d}?`],
   [/^Backlit: (.+)$/, (_, rest) => `The light's behind... ${rest}.`],
   [/^Out of focus: (.+)$/, (_, rest) => `It's a bit out of focus... ${rest}.`],
 ];
 
+// The voice model stops dead at "...". Say it the way a person would: a comma or a full stop.
+const CONTRACT = [
+  [/\bI will (?=\w)/g, "I'll "],
+  [/\bI am (?=\w)/g, "I'm "],
+  [/\bI cannot\b/g, "I can't"],
+  [/\b([Ii])t is (?=\w)/g, "$1t's "],
+  [/\bdo not\b/g, "don't"],
+  [/\b([Yy])ou are (?=\w)/g, "$1ou're "],
+];
+
+function smooth(text) {
+  let s = text
+    .replace(/([,!?;:])\s*(?:\.{2,}|…)/g, '$1')
+    .replace(/\s*(?:\.{2,}|…)\s*$/, '.')
+    .replace(/\s*(?:\.{2,}|…)\s*(?=(.*))/g, (_, rest) => (/^(?:[a-z]|I\b)/.test(rest) ? ', ' : '. '));
+  for (const [re, to] of CONTRACT) s = s.replace(re, to);
+  return s;
+}
+
 export function spokenForm(text) {
   if (!text) return text;
-  if (EXACT[text]) return EXACT[text];
-  for (const [re, to] of RULES) if (re.test(text)) return text.replace(re, to);
-  return /[.!?…]$/.test(text) ? text : `${text}.`;
+  if (EXACT[text]) return smooth(EXACT[text]);
+  for (const [re, to] of RULES) if (re.test(text)) return smooth(text.replace(re, to));
+  return smooth(/[.!?…]$/.test(text) ? text : `${text}.`);
 }

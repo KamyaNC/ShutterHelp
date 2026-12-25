@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LOOKS } from '../lib/grade.js';
 
 const ITEMS = [{ id: 'auto', name: 'Auto' }, ...LOOKS];
 
-export default function LookStrip({ value, autoLook, onChange }) {
+function LookStrip({ value, autoLook, onChange }) {
   const scroller = useRef(null);
   const track = useRef(null);
   const [lens, setLens] = useState(null);
@@ -12,6 +12,21 @@ export default function LookStrip({ value, autoLook, onChange }) {
   const ignoreUntil = useRef(0);
   const current = useRef(value);
   current.current = value;
+
+  // The strip is first laid out while the camera screen is still hidden, and measures nothing
+  // then: measure again whenever the chosen item gets or changes its size.
+  useEffect(() => {
+    const el = track.current?.querySelector(`[data-look="${value}"]`);
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(() => {
+      if (!el.offsetWidth) return;
+      setLens({ x: el.offsetLeft, w: el.offsetWidth });
+      ignoreUntil.current = performance.now() + 500;
+      el.scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [value]);
 
   useLayoutEffect(() => {
     const el = track.current?.querySelector(`[data-look="${value}"]`);
@@ -93,3 +108,5 @@ export default function LookStrip({ value, autoLook, onChange }) {
     </div>
   );
 }
+
+export default memo(LookStrip);

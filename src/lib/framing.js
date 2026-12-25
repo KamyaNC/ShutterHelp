@@ -24,10 +24,24 @@ const outside = (v, [lo, hi]) => (v < lo ? v - lo : v > hi ? v - hi : 0);
 const near = (err, margin) => clamp01(1 - Math.abs(err) / margin);
 const little = (err, small) => (Math.abs(err) < small ? ' a little' : '');
 
-function levelCheck(tilt) {
+// Hysteresis. Once a check is fine it takes a clearly bigger error to complain about it, and
+// once a tip is given "nearly there" counts as there. Without it, measurement jitter at the edge
+// of a band says "left", "fine", "right" about a person who has not moved.
+const SLACK = {
+  level: { ok: 1.5, hint: 0.5 },
+  distance: { ok: 0.1, hint: 0.03 },
+  span: { ok: 0.05, hint: 0.015 },
+  eyes: { ok: 0.03, hint: 0.01 },
+  horizontal: { ok: 0.04, hint: 0.015 },
+  angle: { ok: 0.04, hint: 0.015 },
+};
+const slack = (was, id, key = id) => SLACK[key][was?.[id]] ?? 0;
+const widen = ([lo, hi], by) => [lo - by, hi + by];
+
+function levelCheck(tilt, was) {
   if (tilt == null) return null;
   const hint =
-    Math.abs(tilt) > TILT_TOLERANCE
+    Math.abs(tilt) > TILT_TOLERANCE + slack(was, 'level')
       ? tilt > 0
         ? { direction: 'ccw', text: 'Rotate the phone left to level it' }
         : { direction: 'cw', text: 'Rotate the phone right to level it' }
@@ -35,21 +49,19 @@ function levelCheck(tilt) {
   return { id: 'level', closeness: near(tilt, 10), hint };
 }
 
-function distanceCheck(f, t) {
+function distanceCheck(f, t, was) {
   if (f.faceH == null) return null;
-  const lo = Math.log(t.faceH[0]);
-  const hi = Math.log(t.faceH[1]);
-  const err = outside(Math.log(f.faceH), [lo, hi]);
+  const err = outside(Math.log(f.faceH), widen([Math.log(t.faceH[0]), Math.log(t.faceH[1])], slack(was, 'distance')));
   let hint = null;
   if (err < 0) hint = { direction: 'closer', text: err < -0.35 ? 'Step closer' : 'Step a little closer' };
   if (err > 0) hint = { direction: 'back', text: err > 0.35 ? 'Step back' : 'Step back a little' };
   return { id: 'distance', closeness: near(err, 0.4), hint };
 }
 
-function cropCheck(f, shot) {
+function cropCheck(f, shot, was) {
   if (!shot.crop || f.cropPos == null) return null;
   const joint = Math.round(f.cropPos);
-  const onJoint = joint >= 1 && joint <= 3 && Math.abs(f.cropPos - joint) < JOINT_BAND;
+  const onJoint = joint >= 1 && joint <= 3 && Math.abs(f.cropPos - joint) < JOINT_BAND + (was?.crop === 'ok' ? -0.02 : was?.crop === 'hint' ? 0.02 : 0);
   if (!onJoint) return { id: 'crop', closeness: 1, hint: null };
   const goDown = f.cropPos < (shot.crop[0] + shot.crop[1]) / 2;
   return {
@@ -62,16 +74,16 @@ function cropCheck(f, shot) {
   };
 }
 
-function eyeLineCheck(f, t) {
+function eyeLineCheck(f, t, was) {
   if (!f.eyes) return null;
-  const err = outside(f.eyes.y, t.eyes);
+  const err = outside(f.eyes.y, widen(t.eyes, slack(was, 'eyes')));
   let hint = null;
   if (err < 0) hint = { direction: 'up', text: `Tilt the phone up${little(err, 0.05)}` };
   if (err > 0) hint = { direction: 'down', text: `Tilt the phone down${little(err, 0.05)}` };
-  return { id: 'eyes', closeness: near(err, 0.12), hint, band: t.eyes };
+  return { id: 'eyes', closeness: near(err, 0.12), hint };
 }
 
-function fullBodyChecks(f, t) {
+function fullBodyChecks(f, t, was) {
   const out = [];
   if (f.feetY != null) {
     const margin = 1 - f.feetY;
@@ -86,27 +98,30 @@ function fullBodyChecks(f, t) {
     out.push({ id: 'crop', closeness: cut ? 0.2 : 1, hint });
   }
   if (f.span != null) {
-    const err = outside(f.span, t.span);
+    const err = outside(f.span, widen(t.span, slack(was, 'distance', 'span')));
     let hint = null;
     if (err < 0) hint = { direction: 'closer', text: err < -0.15 ? 'Step closer' : 'Step a little closer' };
     if (err > 0) hint = { direction: 'back', text: 'Step back a little' };
     out.push({ id: 'distance', closeness: near(err, 0.3), hint });
   }
   if (f.headTop != null) {
-    const err = outside(f.headTop, t.headTop);
+    const err = outside(f.headTop, widen(t.headTop, slack(was, 'eyes')));
     let hint = null;
     if (err < 0) hint = { direction: 'up', text: 'Tilt the phone up: leave room above the head' };
     if (err > 0) hint = { direction: 'down', text: `Tilt the phone down${little(err, 0.05)}` };
-    out.push({ id: 'eyes', closeness: near(err, 0.12), hint, band: null });
+    out.push({ id: 'eyes', closeness: near(err, 0.12), hint });
   }
   return out;
 }
 
-function horizontalCheck(f) {
+function horizontalCheck(f, was) {
   if (!f.eyes) return null;
   const turned = f.yaw != null && Math.abs(f.yaw) >= FRONTAL_YAW;
   const target = turned ? 0.5 - LEAD_SHIFT * Math.sign(f.yaw) : 0.5;
-  const err = outside(f.eyes.x, [target - CENTRE_TOLERANCE, target + CENTRE_TOLERANCE]);
+  const reach = CENTRE_TOLERANCE + slack(was, 'horizontal');
+  let err = outside(f.eyes.x, [target - reach, target + reach]);
+  // A head turning slightly must not move the goalposts once it was centred.
+  if (was?.horizontal === 'ok' && !outside(f.eyes.x, [0.5 - reach, 0.5 + reach])) err = 0;
   let hint = null;
   if (err > 0) hint = { direction: 'right', text: `Pan right${little(err, 0.06)}` };
   if (err < 0) hint = { direction: 'left', text: `Pan left${little(err, 0.06)}` };
@@ -114,11 +129,12 @@ function horizontalCheck(f) {
   return { id: 'horizontal', closeness: near(err, 0.15), hint, targetX: target };
 }
 
-function angleCheck(f, shot) {
+function angleCheck(f, shot, was) {
   if (f.pitchRatio == null || shot.id === 'full' || shot.id === 'threeQuarter') return null;
   let hint = null;
-  if (f.pitchRatio < PITCH_LOW) hint = { direction: 'raise', text: 'Raise the phone to eye level' };
-  if (f.pitchRatio > PITCH_HIGH) hint = { direction: 'lower', text: 'Lower the phone a little' };
+  const more = slack(was, 'angle');
+  if (f.pitchRatio < PITCH_LOW - more) hint = { direction: 'raise', text: 'Raise the phone to eye level' };
+  if (f.pitchRatio > PITCH_HIGH + more) hint = { direction: 'lower', text: 'Lower the phone a little' };
   return { id: 'angle', closeness: hint ? 0.4 : 1, hint };
 }
 
@@ -189,15 +205,17 @@ export function forSelfie(hint) {
   return text === hint.text ? hint : { ...hint, text };
 }
 
-export function evaluatePortrait({ features: f, shot, orientation, tilt, faceMeter, frame, motion, exposureSettled = true, mode = 'rear', stand }) {
+export function evaluatePortrait({ features: f, shot, orientation, tilt, faceMeter, frame, motion, exposureSettled = true, mode = 'rear', stand, was }) {
   const t = shot[orientation];
   let checks = [
-    levelCheck(tilt),
-    ...(shot.id === 'full' ? fullBodyChecks(f, t) : [distanceCheck(f, t), cropCheck(f, shot), eyeLineCheck(f, t)]),
-    horizontalCheck(f),
-    angleCheck(f, shot),
+    levelCheck(tilt, was),
+    ...(shot.id === 'full' ? fullBodyChecks(f, t, was) : [distanceCheck(f, t, was), cropCheck(f, shot, was), eyeLineCheck(f, t, was)]),
+    horizontalCheck(f, was),
+    angleCheck(f, shot, was),
     exposureCheck(faceMeter, frame),
   ].filter(Boolean);
+  // Handed back as `was` with the next frame.
+  const state = Object.fromEntries(checks.map((c) => [c.id, c.hint ? 'hint' : 'ok']));
   if (mode === 'stand') {
     checks = placedChecks(checks, stand);
     const faceDirection = faceDirectionCheck(f);
@@ -231,15 +249,16 @@ export function evaluatePortrait({ features: f, shot, orientation, tilt, faceMet
     else primary = { direction: 'ok', text: mode === 'stand' ? PLACED_OK : 'Perfect. Hold it' };
   }
 
-  const eyeCheck = checks.find((c) => c.id === 'eyes');
   const hor = checks.find((c) => c.id === 'horizontal');
   return {
     primary,
     hints,
+    state,
     score,
     evDelta,
     ready,
     shotId: shot.id,
-    guides: { eyeBand: eyeCheck?.band ?? null, targetX: hor?.targetX ?? null },
+    faceLit: Boolean(faceMeter),
+    guides: { targetX: hor?.targetX ?? null },
   };
 }

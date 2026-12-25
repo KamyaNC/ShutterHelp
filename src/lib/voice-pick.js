@@ -35,6 +35,13 @@ export function pickVoice(voices, lang) {
   return bestScore > -1000 ? best : null;
 }
 
+const MALE = /\b(aaron|alex|andrew|arthur|brian|christopher|daniel|david|davis|eddy|eric|evan|george|gordon|guy|james|mark|nathan|oliver|prabhat|ravi|reed|rishi|ryan|thomas|tom|male)\b/i;
+
+// The last-resort browser voice must be a man's too; with none installed the line stays unspoken.
+export function maleVoices(voices) {
+  return [...(voices ?? [])].filter((v) => MALE.test(v.name ?? '') && !/female/i.test(v.name));
+}
+
 export function speakable(text) {
   return spokenForm(text);
 }

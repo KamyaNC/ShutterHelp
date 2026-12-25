@@ -11,13 +11,13 @@ test('a good frame gets a natural yes and a hold', () => {
 test('a nearly-good frame gets one small, specific fix', () => {
   const s = talkAboutView({ face: true, score: 0.7, hint: 'Pan left a little' });
   assert.match(s, /nearly|close|almost/i);
-  assert.match(s, /just move the phone a little to the left, and it'll be perfect/i);
+  assert.match(s, /move the phone a little to the left\./i);
 });
 
 test('a far-off frame says what to do first', () => {
   const s = talkAboutView({ face: true, score: 0.3, hint: 'Step back a little', light: 'backlit' });
-  assert.match(s, /first, step back, just a little\./i);
-  assert.match(s, /behind you/);
+  assert.match(s, /not quite yet\. step back, just a little\./i);
+  assert.doesNotMatch(s, /behind you/); // one helpful thing at a time
 });
 
 test('problems the models see come before framing', () => {

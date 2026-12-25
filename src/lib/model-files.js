@@ -21,17 +21,27 @@ async function download(url, fetchFn, onFraction) {
   return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
 
-export async function loadFile(file, { fetchFn = fetch, cache = null, onFraction } = {}) {
+async function stored(file, cache) {
   try {
     const hit = await cache?.match(file.url);
     if (hit) {
       const bytes = new Uint8Array(await hit.arrayBuffer());
-      if (bytes.length === file.size) {
-        onFraction?.(1);
-        return bytes;
-      }
+      if (bytes.length === file.size) return bytes;
     }
   } catch {
+  }
+  return null;
+}
+
+function keep(file, bytes, cache) {
+  if (cache) Promise.resolve(cache.put(file.url, new Response(bytes))).catch(() => {});
+}
+
+export async function loadFile(file, { fetchFn = fetch, cache = null, onFraction } = {}) {
+  const hit = await stored(file, cache);
+  if (hit) {
+    onFraction?.(1);
+    return hit;
   }
 
   let bytes = null;
@@ -48,8 +58,58 @@ export async function loadFile(file, { fetchFn = fetch, cache = null, onFraction
     if (bytes.length !== file.size) throw new Error(`${file.url}: got ${bytes.length} bytes, expected ${file.size}`);
   }
   onFraction?.(1);
-  if (cache) Promise.resolve(cache.put(file.url, new Response(bytes))).catch(() => {});
+  keep(file, bytes, cache);
   return bytes;
+}
+
+async function compileWhileDownloading(file, { fetchFn = fetch, cache, onFraction, wasm }) {
+  const res = await fetchFn(file.gzUrl);
+  if (!res.ok || !res.body) throw new Error(`${file.gzUrl}: HTTP ${res.status}`);
+  const expected = Number(res.headers.get('content-length')) || 0;
+  const reader = res.body.getReader();
+  let next = await reader.read();
+  const packed = next.value?.[0] === 0x1f && next.value[1] === 0x8b;
+  let got = 0;
+  const raw = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = next ?? (await reader.read());
+      next = null;
+      if (done) return controller.close();
+      got += value.length;
+      if (expected) onFraction?.(Math.min(1, got / expected));
+      controller.enqueue(value);
+    },
+  });
+  const [forCompile, forStore] = (packed ? raw.pipeThrough(new DecompressionStream('gzip')) : raw).tee();
+  const [module, buffer] = await Promise.all([
+    wasm.compileStreaming(new Response(forCompile, { headers: { 'content-type': 'application/wasm' } })),
+    new Response(forStore).arrayBuffer(),
+  ]);
+  if (buffer.byteLength !== file.size) throw new Error(`${file.gzUrl}: wrong size`);
+  onFraction?.(1);
+  keep(file, buffer, cache);
+  return module;
+}
+
+export async function compileFile(file, { wasm = WebAssembly, ...options } = {}) {
+  const { cache = null, onFraction } = options;
+  const hit = await stored(file, cache);
+  if (hit) {
+    try {
+      const module = await wasm.compile(hit);
+      onFraction?.(1);
+      return module;
+    } catch {
+      await cache.delete(file.url);
+    }
+  }
+  if (file.gzUrl && typeof DecompressionStream !== 'undefined') {
+    try {
+      return await compileWhileDownloading(file, { ...options, wasm });
+    } catch {
+    }
+  }
+  return wasm.compile(await loadFile(file, options));
 }
 
 export function createProgress(sizes, onChange) {
@@ -68,6 +128,6 @@ export function createProgress(sizes, onChange) {
 export async function pruneCache(cache, keepUrls) {
   for (const req of await cache.keys()) {
     const u = new URL(req.url);
-    if (!keepUrls.includes(u.pathname + u.search)) await cache.delete(req);
+    if (!keepUrls.includes(u.pathname + u.search) && !keepUrls.includes(req.url)) await cache.delete(req);
   }
 }

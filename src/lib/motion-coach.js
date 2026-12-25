@@ -71,10 +71,6 @@ export function createPanMeter({ halfLifeMs = 180 } = {}) {
     read() {
       return { vx, vy, speed: Math.hypot(vx, vy), straight: Math.min(1, Math.hypot(ux, uy)), axis: Math.abs(vx) >= Math.abs(vy) ? 'horizontal' : 'vertical' };
     },
-    reset() {
-      vx = vy = ux = uy = 0;
-      last = null;
-    },
   };
 }
 
@@ -98,7 +94,8 @@ export function createMotionCoach({ selfie = false } = {}) {
   let started = false;
   let movedAt = -Infinity;
 
-  function next(reading, t) {
+  // quiet: the user is talking or being answered, so nothing is said or counted as said.
+  function next(reading, t, { quiet: hushed = false } = {}) {
     if (t < restUntil) return { text: MOTION_TEXT.taken, say: null, shoot: false };
     const p = phaseOf(reading);
     if (p !== phase) {
@@ -111,7 +108,9 @@ export function createMotionCoach({ selfie = false } = {}) {
 
     let say = null;
     const quiet = t - saidAt;
-    if (!started) {
+    if (hushed) {
+      // keep watching, say nothing
+    } else if (!started) {
       say = selfie ? MOTION_LINES.startSelfie : MOTION_LINES.start;
       started = true;
       saidAt = t + 2500; // let the opening line finish before any correction
@@ -136,13 +135,6 @@ export function createMotionCoach({ selfie = false } = {}) {
     phase = null;
     said = null;
     saidAt = t;
-  };
-  next.reset = () => {
-    phase = null;
-    said = null;
-    saidAt = -Infinity;
-    restUntil = 0;
-    started = false;
   };
   return next;
 }

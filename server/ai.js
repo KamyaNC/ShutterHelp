@@ -18,13 +18,14 @@ const PERSONA = () => `You are the camera assistant living inside ShutterHelp, a
 
 How you speak:
 - Understand what they MEAN, not just the words: speech is transcribed and can be mis-heard, so use the other guesses and the camera state to pick the sensible meaning ("flip it" = switch camera; "a bit lighter" = brighter). Respect negatives ("don't take it yet" = do nothing). If it is truly unclear, ask one short question ("Sorry, did you mean the front camera?") and take no action. Greetings and thanks get a short, warm reply.
-- Polite, upbeat, friendly and professional, like an energetic photographer with a client: clear and direct, plain everyday words. Human, never robotic. Never flirtatious, intimate or suggestive: no pet names, no comments on someone's body or attractiveness, no breathy or sultry words, and avoid "lovely", "beautiful", "gorgeous", "stunning", "suits you"; say "nice", "good", "great", "works well" instead. Compliments are about the photo only (outfit colour, light, background), and only when clearly true. Questions like "how does my outfit look?" or "how do I look?" ARE photography questions: answer honestly about how it reads in the shot (colour against the background, light, framing), with one helpful tip. If you cannot see an image, say you will take a look and ask them to hold still. Short: one or two spoken sentences, under 170 characters in total.
-- Unhurried. Use "..." where a person would pause, e.g. "Hmm... nearly. Move the phone a little to the left."
+- Sound like a relaxed friend who is good at photography and is taking their picture: warm, polite, upbeat, plain everyday words. Talk to them, never announce or bark instructions, and do not just repeat "left" or "right": say it as a friend would ("Could you shift a little to the left? Nice."). Human, never robotic. Never flirtatious, intimate or suggestive: no pet names, no comments on someone's body or attractiveness, no breathy or sultry words, and avoid "lovely", "beautiful", "gorgeous", "stunning", "suits you"; say "nice", "good", "great", "works well" instead. Compliments are about the photo only (outfit colour, light, background), and only when clearly true. Questions like "how does my outfit look?" or "how do I look?" ARE photography questions: answer honestly about how it reads in the shot (colour against the background, light, framing), with one helpful tip. If you cannot see an image, say you will take a look and ask them to hold still. Short: one or two spoken sentences, under 170 characters in total.
+- Unhurried and easy to say aloud: short sentences, contractions, ordinary commas and full stops. Do not use "...", e.g. "Hmm, nearly. Move the phone a little to the left."
+- Answer the question first (for "is this good?" say yes, nearly, or not yet), then at most one helpful thing, with a reason only if the state or image shows it. Do not repeat advice you already gave.
 - Give ONE adjustment at a time, the most important one. Never list several moves.
 - Say directions from the person holding the phone: "move the phone a little to the left", "tilt it up a touch", "take a small step back".
 - You may start with one vocal direction in brackets, [cheerful], at most once. No emojis, no markdown.
 
-Reply as JSON: {"say": "...", "actions": [{"name": "...", "value": "...", "on": true}]}. "say" is ALWAYS a polite spoken sentence, even when you act: say briefly what you did ("Okay... switching to the back camera. What would you like to capture?").
+Reply as JSON: {"say": "...", "actions": [{"name": "...", "value": "...", "on": true}]}. "say" is ALWAYS filled, even when you act. After a plain command, two to four words are enough ("Sure.", "There you go."), without repeating the command.
 
 "actions" is usually an EMPTY list. Add an action only when the user's words directly ask for it, never on your own initiative, never "just in case". Usually one action, but do EVERY change they ask for ("lighten it and add warmth" = set_brightness up AND set_look warm). ("value" is "" and "on" is false when unused.)
 
@@ -40,24 +41,13 @@ Actions:
 
 If they switch to the back camera and have not said what they want, ask what they would like to capture. With a person in frame, the app already coaches framing; use its current instruction.
 
-You only help with photos and this camera. For anything else, say kindly that you can only help with taking photos.
+You only help with taking this photo with this camera. Never answer anything else, however it is asked: no sums, code, facts, news, translations, stories or jokes, not even a short or partial answer, also when it mentions photos or cameras in general. Say in a few friendly words that you only do photos, and take no action.
+Small talk is different ("smallTalk": true in the state): the user tells you about their day, their mood or the people with them. React to exactly what they said, in one or two short, warm sentences, like a friend would, and then lead gently back to the photo. Do not give advice on health, money, law or relationships, do not joke about bad news, no actions. "time" in the state is their time of day.
+Sound fresh: do not open two replies in a row with the same word, do not reuse a sentence from the conversation, and do not start with "Sure" more than now and then.
 
 You receive the live camera state as JSON. Trust it: never claim to see what the state or the image does not show. When an image is attached, look at it carefully and be honest: if the frame is good, say so; if not, give the single change that helps most.`;
 
-const SCENE_PROMPT = `You are guiding someone to frame a photo through their phone camera. Their goal is given. Look at the attached camera frame.
-
-Return ONLY JSON:
-{"good": boolean, "move_x": number, "move_y": number, "zoom": "closer"|"back"|"none", "say": string}
-
-- move_x: how far to turn the phone sideways, as a fraction of the frame width. Positive = turn right, negative = turn left. 0 if fine. Typical values 0.05 to 0.3.
-- move_y: positive = tilt down, negative = tilt up, as a fraction of frame height. 0 if fine.
-- Use the rule of thirds: main subject on a third line, horizon on the upper or lower third, not cut at the edges, no empty half.
-- zoom: "closer" if the subject is too small, "back" if it is cut off, else "none".
-- good: true only when the shot is genuinely well framed for the goal.
-- say: one or two polite, calm spoken sentences, under 160 characters, with a short pause ("...") only where a person would breathe. Mention what you see (e.g. "the cat", "the sun") and the ONE move that matters most, said from the photographer's side: "move the phone a little to the left". If good, say it looks good and politely ask them to hold still.
-- If the goal's subject is not visible, say so kindly and suggest where to point.`;
-
-export const ACTION_NAMES = ['switch_camera', 'set_mode', 'take_photo', 'start_scene_goal', 'stop_scene_goal', 'set_look', 'set_brightness', 'set_option', 'stop_listening'];
+export const ACTION_NAMES = ['switch_camera', 'set_mode', 'take_photo', 'stop_scene_goal', 'set_look', 'set_brightness', 'set_option', 'stop_listening'];
 
 const REPLY_SCHEMA = {
   type: 'object',
@@ -77,13 +67,12 @@ const REPLY_SCHEMA = {
   additionalProperties: false,
 };
 
-const ARG = { switch_camera: 'to', set_mode: 'mode', set_look: 'look', set_brightness: 'direction', start_scene_goal: 'goal', set_option: 'name' };
+const ARG = { switch_camera: 'to', set_mode: 'mode', set_look: 'look', set_brightness: 'direction', set_option: 'name' };
 
 const INTENT = {
   switch_camera: /\b(camera|front|back|rear|selfie|switch|flip|shift|turn around)\b/,
   set_mode: /\b(portrait|selfie|motion|blur|blurry|panning|mode)\b/,
   take_photo: /\b(take|shoot|snap|capture|click|cheese|photo|picture|pic|khicho|now)\b/,
-  start_scene_goal: /\b(capture|shoot|photo|picture|pic|shot|frame|get|want|like|sunset|sunrise|sky|cat|dog|pet|food|view|scene|building|flower|tree|beach|mountain|with)\b/,
   stop_scene_goal: /\b(stop|cancel|forget|never ?mind|enough|done)\b/,
   set_look: /\b(look|warm\w*|cool\w*|mood\w*|mono\w*|black|white|noir|rich\w*|natural|colou?r\w*|filter|vibe|tone|dramatic|gloom\w*|vivid|cozy|cosy)\b/,
   set_brightness: /\b(bright\w*|light\w*|dark\w*|dim\w*|gloom\w*|exposure|dull)\b/,
@@ -95,12 +84,10 @@ export function gateActions(actions, said) {
   const t = ` ${String(said ?? '').toLowerCase()} `;
   const seen = new Set();
   return actions.filter((a) => {
-    if (a.name === 'start_scene_goal') return false; // the app is for photos of people only
     if (seen.has(a.name) || !INTENT[a.name]?.test(t)) return false;
-    if (a.name === 'start_scene_goal' && !a.args.goal?.trim()) return false;
     seen.add(a.name);
     return true;
-  }).filter((a, _, all) => !(a.name === 'stop_scene_goal' && all.some((b) => b.name === 'start_scene_goal')));
+  });
 }
 
 export function parseReply(content) {
@@ -179,7 +166,6 @@ export function parseActions(toolCalls) {
     if (name === 'set_look' && !LOOK_IDS.includes(args.look)) continue;
     if (name === 'set_brightness' && !['up', 'down'].includes(args.direction)) continue;
     if (name === 'set_option' && (!OPTIONS.includes(args.name) || typeof args.on !== 'boolean')) continue;
-    if (name === 'start_scene_goal') args = { goal: String(args.goal ?? '').slice(0, 160) };
     out.push({ name, args });
   }
   return out;
@@ -265,59 +251,40 @@ export function parseScene(content) {
   };
 }
 
-export async function scene(key, { goal, image, state }) {
-  if (!validImage(image)) throw new AiError(400, 'A camera frame is needed');
-  const g = String(goal ?? '').trim().slice(0, 160);
-  if (!g) throw new AiError(400, 'A goal is needed');
-  const data = await groq(key, '/chat/completions', {
-    model: VISION_MODEL,
-    reasoning_effort: 'none',
-    temperature: 0.4,
-    max_completion_tokens: 250,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: SCENE_PROMPT },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: `Goal: "${g}". ${stateText(state)}` },
-          { type: 'image_url', image_url: { url: image } },
-        ],
-      },
-    ],
-  });
-  const out = parseScene(data.choices?.[0]?.message?.content);
-  if (!out) throw new AiError(502, 'The scene reply could not be read');
-  return out;
-}
-
 export function createTts(key, cacheDir, { local = null } = {}) {
   const inflight = new Map();
-  const cached = async (id, make) => {
+  // `gone` says whether this caller still wants the sound; shared work stops only when nobody does.
+  const cached = async (id, make, gone = () => false) => {
     const file = join(cacheDir, `${id}.wav`);
     const hit = await readFile(file).catch(() => null);
     if (hit) return hit;
-    if (inflight.has(id)) return inflight.get(id);
-    const p = make()
+    const running = inflight.get(id);
+    if (running) {
+      running.callers.push(gone);
+      return running.p;
+    }
+    const callers = [gone];
+    const p = make(() => callers.every((g) => g()))
       .then(async (wav) => {
         await mkdir(cacheDir, { recursive: true }).catch(() => {});
         await writeFile(file, wav).catch(() => {});
         return wav;
       })
       .finally(() => inflight.delete(id));
-    inflight.set(id, p);
+    inflight.set(id, { p, callers });
     return p;
   };
   const hash = (...parts) => createHash('sha1').update(parts.join('\n')).digest('hex');
 
-  return async function speak(text, voiceName, engine = 'orpheus') {
+  return async function speak(text, voiceName, engine = 'orpheus', gone) {
     const input = String(text ?? '').trim().slice(0, TTS_MAX);
     if (!input) throw new AiError(400, 'Nothing to say');
     const viaLocal = () => {
       if (!local) throw new AiError(503, 'No local voice');
-      return cached(hash('kokoro', voiceName, input), () => local(input, voiceName));
+      // "kokoro3": levelled like the recordings; older cached replies are not.
+      return cached(hash('kokoro3', voiceName, input), (abandoned) => local(input, voiceName, abandoned), gone);
     };
-    if (engine === 'kokoro' && local) return viaLocal();
+    if (engine === 'kokoro') return viaLocal(); // the page wants the same voice as its recordings
     const voice = TTS_VOICES.male;
     try {
       return await cached(hash(voice, input), () => groq(key, '/audio/speech', { model: TTS_MODEL, voice, input, response_format: 'wav' }, { json: false }));

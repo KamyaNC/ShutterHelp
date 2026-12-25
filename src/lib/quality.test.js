@@ -49,3 +49,36 @@ test('one blurry reading is not enough to warn', () => {
   assert.equal(track(null), null);
   assert.equal(track({ label: 'motion', confidence: 0.9 }), null);
 });
+
+test('the shipped weights match the layer sizes the model names, and the file stays small', () => {
+  const ch = model.channels;
+  model.convs.forEach((layer, i) => {
+    assert.equal(layer.w.length, ch[i] * ch[i + 1] * 9);
+    assert.equal(layer.b.length, ch[i + 1]);
+  });
+  const pooled = ch.at(-1) * (model.version >= 3 ? 2 : 1);
+  assert.equal(model.fc1.w.length, (pooled + model.features.length) * model.hidden);
+  assert.equal(model.fc2.w.length, model.hidden * model.classes.length);
+  assert.ok(readFileSync(new URL('./quality-model.json', import.meta.url)).length < 900_000);
+});
+
+test('version 2 models (averages only, one input plane) still run', () => {
+  // One 3x3 convolution that passes the middle pixel through, then two 1x1 layers.
+  const tiny = {
+    version: 2,
+    classes: ['a', 'b'],
+    features: ['f'],
+    patch: 4,
+    channels: [1, 1],
+    mean: [0],
+    std: [1],
+    hidden: 1,
+    convs: [{ w: [0, 0, 0, 0, 1, 0, 0, 0, 0], b: [0] }],
+    fc1: { w: [1, 0], b: [0] },
+    fc2: { w: [1, 0], b: [0, 0] },
+  };
+  const patch = Float32Array.from({ length: 16 }, (_, i) => i);
+  const [a, b] = predictQuality(tiny, [0], patch);
+  // Stride 2 reads pixels 0, 2, 8 and 10: their average is 5.
+  assert.ok(Math.abs(Math.log(a / b) - 5) < 1e-9);
+});

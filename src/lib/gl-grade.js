@@ -105,6 +105,7 @@ export function createGradeRenderer(canvas) {
   const toBlob = (source, { mirror = false, quality = 0.93 } = {}) =>
     new Promise((resolve, reject) => {
       if (!draw(source, { mirror })) return reject(new Error('Nothing to draw'));
+      if (canvas.convertToBlob) return canvas.convertToBlob({ type: 'image/jpeg', quality }).then(resolve, reject);
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Capture failed'))), 'image/jpeg', quality);
     });
 

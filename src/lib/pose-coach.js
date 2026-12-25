@@ -2,10 +2,10 @@
 // pose landmarks (MediaPipe, 33 points, 0..1 image coordinates) before the photo is taken.
 // Runs on the phone: no network.
 
-const P = { nose: 0, lEar: 7, rEar: 8, mouthL: 9, mouthR: 10, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16, lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnk: 27, rAnk: 28 };
+export const P = { nose: 0, lEar: 7, rEar: 8, mouthL: 9, mouthR: 10, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16, lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnk: 27, rAnk: 28 };
 const SEEN = 0.5;
 
-const pt = (lm, i) => (lm?.[i] && (lm[i].visibility ?? 1) >= SEEN ? lm[i] : null);
+export const pt = (lm, i) => (lm?.[i] && (lm[i].visibility ?? 1) >= SEEN ? lm[i] : null);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
@@ -143,8 +143,10 @@ export const POSE_VOICE_LINES = [...POSES.flatMap((p) => [p.say, p.retry]), ...P
 export const ASK_MS = 7000; // no luck after this → one gentle retry
 export const GIVE_UP_MS = 15000; // still no luck → move on
 export const HOLD_MS = 600; // pose kept this long → done
+export const FREE_MS = 9000; // an idea the body points cannot check: time to get into it
 
-export function createPoseCoach({ random = Math.random } = {}) {
+// moreIdeas(lm): a sentence from the wide list in pose-talk.js. Two of three suggestions come from there.
+export function createPoseCoach({ random = Math.random, moreIdeas = null } = {}) {
   let current = null; // { pose, at, base, retried, okSince }
   const used = new Set();
   let turn = 0;
@@ -167,16 +169,29 @@ export function createPoseCoach({ random = Math.random } = {}) {
     },
     // Start (or move to) the next pose. Returns the lines to say (recorded clips), or null.
     suggest(lm, t, { lead = false } = {}) {
-      const pose = choose(lm);
+      const checked = choose(lm);
+      if (moreIdeas && (!checked || random() < 0.66)) return this.free(moreIdeas(lm), t, { lead });
+      const pose = checked;
       if (!pose) return null;
       used.add(pose.id);
       current = { pose, at: t, base: { shoulders: shoulderWidth(lm) }, retried: false, okSince: null };
       return lead ? [POSE_LINES.next[turn++ % POSE_LINES.next.length], pose.say] : [pose.say];
     },
+    // An idea in words only: shown for a while, then the app goes on as usual.
+    free(say, t, { lead = false } = {}) {
+      current = { pose: { text: say.split(/\.\.\.|, |\.$/)[0] }, at: t, free: true };
+      return lead ? [POSE_LINES.next[turn++ % POSE_LINES.next.length], say] : [say];
+    },
     // Called with fresh landmarks. Returns { say, text, achieved }.
-    update(lm, t) {
+    update(lm, t, { quiet = false } = {}) {
       if (!current) return { say: null, text: null, achieved: false };
       const { pose } = current;
+      // While the user talks: nothing is said, and nothing counts as asked or given up.
+      if (current.free) {
+        if (t - current.at >= FREE_MS) current = null;
+        return { say: null, text: current ? pose.text : null, achieved: false };
+      }
+      if (quiet) return { say: null, text: pose.text, achieved: false };
       if (lm && pose.done(lm, current.base)) {
         current.okSince ??= t;
         if (t - current.okSince >= HOLD_MS) {

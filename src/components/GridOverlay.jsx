@@ -3,11 +3,27 @@ const GRID_LINES = {
   golden: [38.2, 61.8],
 };
 
-export default function GridOverlay({ grid, guides, people, tilt }) {
+const CORNERS = ['tl', 'tr', 'bl', 'br'];
+
+// Four corner brackets moved by transform only, so they glide with the face without layout work.
+function FaceMarks({ box, on }) {
+  return (
+    <div className={`marks${on ? ' marks-on' : ''}`}>
+      {CORNERS.map((c) => (
+        <i
+          key={c}
+          className={`mark-at mark-${c}`}
+          style={{ transform: `translate(${(box.x + (c[1] === 'r' ? box.w : 0)) * 100}%, ${(box.y + (c[0] === 'b' ? box.h : 0)) * 100}%)` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+export default function GridOverlay({ grid, guides, people, tilt, ready }) {
   const lines = GRID_LINES[grid];
   const level = tilt != null && Math.abs(tilt) <= 1.5;
   const face = people?.face;
-  const band = guides?.eyeBand;
   const targetX = guides?.targetX;
 
   return (
@@ -18,9 +34,6 @@ export default function GridOverlay({ grid, guides, people, tilt }) {
             <line key={`v${p}`} x1={p} y1="0" x2={p} y2="100" className="grid-line" />,
             <line key={`h${p}`} x1="0" y1={p} x2="100" y2={p} className="grid-line" />,
           ])}
-        {band && (
-          <rect x="0" y={band[0] * 100} width="100" height={(band[1] - band[0]) * 100} className="eye-band" />
-        )}
         {targetX != null && (
           <line x1={targetX * 100} y1="0" x2={targetX * 100} y2="100" className="target-line" />
         )}
@@ -42,24 +55,13 @@ export default function GridOverlay({ grid, guides, people, tilt }) {
             y={face.box.y * 100}
             width={face.box.w * 100}
             height={face.box.h * 100}
+            // Not drawn (the marks below are); it keeps the box's place for the test rig.
             className={people?.locked ? 'face-box face-locked' : 'face-box'}
-          />
-        )}
-        {face?.eyes && (
-          <line
-            x1={face.eyes.left.x * 100}
-            y1={face.eyes.left.y * 100}
-            x2={face.eyes.right.x * 100}
-            y2={face.eyes.right.y * 100}
-            className="eye-line"
           />
         )}
       </svg>
 
-      <i className="corner tl" />
-      <i className="corner tr" />
-      <i className="corner bl" />
-      <i className="corner br" />
+      {face && <FaceMarks box={face.box} on={ready || people?.locked} />}
 
       {tilt != null && (
         <div className={`level ${level ? 'level-ok' : ''}`}>

@@ -28,14 +28,13 @@ function sad(a, b, dx, dy, margin, stride = 1) {
   return n ? sum / n : Infinity;
 }
 
-export function estimateShift(prev, next, radius = 6, stride = 1) {
-  if (!prev || !next || prev.width !== next.width || prev.height !== next.height) return { panX: 0, panY: 0, ok: false };
-  const margin = radius + 1;
+// The best match within `radius` of the offset (cx, cy), as a pan in frame widths. No motion
+// is reported where the picture cannot tell.
+function match(prev, next, cx, cy, radius, margin, stride = 1) {
   const still = sad(prev, next, 0, 0, margin, stride);
   let best = { dx: 0, dy: 0, err: still };
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      if (!dx && !dy) continue;
+  for (let dy = cy - radius; dy <= cy + radius; dy++) {
+    for (let dx = cx - radius; dx <= cx + radius; dx++) {
       const err = sad(prev, next, dx, dy, margin, stride);
       if (err < best.err) best = { dx, dy, err };
     }
@@ -43,6 +42,11 @@ export function estimateShift(prev, next, radius = 6, stride = 1) {
   const texture = still > 1.5 || best.err < still * 0.8;
   if (!texture || best.err > still * 0.95) return { panX: 0, panY: 0, ok: still < 4 };
   return { panX: -best.dx / prev.width, panY: -best.dy / prev.height, ok: true };
+}
+
+export function estimateShift(prev, next, radius = 6, stride = 1) {
+  if (!prev || !next || prev.width !== next.width || prev.height !== next.height) return { panX: 0, panY: 0, ok: false };
+  return match(prev, next, 0, 0, radius, radius + 1, stride);
 }
 
 export function createPanTracker() {
@@ -91,15 +95,5 @@ export function estimateShiftPyramid(prev, next, { coarseRadius = 8, fineRadius 
   const cy = Math.round(-c.panY * Math.floor(prev.height / 2)) * 2;
   const margin = Math.max(Math.abs(cx), Math.abs(cy)) + fineRadius + 1;
   if (margin * 2 >= Math.min(prev.width, prev.height)) return { panX: 0, panY: 0, ok: false };
-  const still = sad(prev, next, 0, 0, margin);
-  let best = { dx: 0, dy: 0, err: still };
-  for (let dy = cy - fineRadius; dy <= cy + fineRadius; dy++) {
-    for (let dx = cx - fineRadius; dx <= cx + fineRadius; dx++) {
-      const err = sad(prev, next, dx, dy, margin);
-      if (err < best.err) best = { dx, dy, err };
-    }
-  }
-  const texture = still > 1.5 || best.err < still * 0.8;
-  if (!texture || best.err > still * 0.95) return { panX: 0, panY: 0, ok: still < 4 };
-  return { panX: -best.dx / prev.width, panY: -best.dy / prev.height, ok: true };
+  return match(prev, next, cx, cy, fineRadius, margin);
 }
