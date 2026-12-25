@@ -1,6 +1,7 @@
 // Sentences a tester said to the real app that got no answer or a wrong one (2026-12-25).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { staysPrivate } from './chat.js';
 import { readFileSync } from 'node:fs';
 import { parseCommand } from './commands.js';
 import { setMoodModel, setTalkModel } from './friend.js';
@@ -42,4 +43,10 @@ test('the same words said about something else change nothing', () => {
 
 test('goodbye in two parts is goodbye', () => {
   assert.ok(smallTalk('goodbye see you tomorrow', {})?.kinds.includes('bye'));
+});
+
+test('a feeling never becomes context for the AI, by the same judgement as the reply', () => {
+  for (const kind of ['sad', 'hard', 'relief', 'miss']) assert.equal(staysPrivate('anything', [kind]), true, kind);
+  assert.equal(staysPrivate('my grandmother passed away'), true);
+  assert.equal(staysPrivate('good morning', ['morning']), false);
 });

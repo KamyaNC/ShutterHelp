@@ -164,6 +164,9 @@ const feeling = (m, t) => {
 // What a sentence must contain before the trained model may choose these replies.
 const NEEDS = { praise: /\byou(?:'re|r)?\b|\b(?:good|great|nice) (?:job|work|one)\b|\bwell done\b/, nervous: /\b(?:photos?|pictures?|pics?|camera|pos(?:e|ing)|smil(?:e|ing)|nervous|shy|awkward|photogenic|look|looking|weird|stiff|this)\b/ };
 // Painful matters stay on the phone, whatever else the sentence says.
+// A remark that never becomes context for the AI: the reply already took it for a feeling, or it is painful.
+const FEELINGS = ['sad', 'hard', 'relief', 'miss'];
+export const staysPrivate = (text, kinds = []) => kinds.some((k) => FEELINGS.includes(k)) || painful(text);
 export const painful = (text) => MOOD_OF(norm(text)) === 'sad' || /\bfuneral\b/.test(norm(text));
 const GLAD = new Set(['occasion', 'happy', 'family']);
 const CHEERFUL = new Set(['happy', 'introduce', 'family', 'occasion', 'praise', 'together']);
@@ -241,7 +244,7 @@ export function chatReply({ kinds, text }, c = {}, say = pick) {
     return add(c.chosen ? 'comein' : 'whofor');
   };
 
-  for (const k of ['sad', 'hard', 'relief', 'miss']) if (has(k)) return add(k), out;
+  for (const k of FEELINGS) if (has(k)) return add(k), out;
   if (has('news')) return add('congrats'), add('remember'), out;
   if (has('bye')) {
     if (has('thanks')) add('welcome');

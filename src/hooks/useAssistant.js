@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { aiStatus, askAi, captionOf, frameDataUrl } from '../lib/ai-client.js';
 import { COMPLIMENT_AFTER_MS } from '../lib/humanize.js';
-import { chatReply, openingLines, painful } from '../lib/chat.js';
+import { chatReply, openingLines, staysPrivate } from '../lib/chat.js';
 import { friendTopic, loadTalkModel } from '../lib/friend.js';
 import { LOOKING_LINE } from '../lib/scene-coach.js';
 import { lineForActions, routeSpeech, smallTalk, wantsLook } from '../lib/assistant-route.js';
@@ -34,6 +34,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
   const [thinking, setThinking] = useState(false);
   const history = useRef([]); // goes to the AI with the next question
   const mayShare = useRef(false);
+  const consent = useRef(0); // changes with each switch of the settings below
   mayShare.current = enabled && openTalk;
   const ordered = useRef(0); // counts the commands done on the phone
   const declinedAt = useRef(-Infinity);
@@ -120,12 +121,14 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
       const started = performance.now();
       const mine = ++gen.current;
       const orders = ordered.current;
+      const allowed = consent.current;
       const intro = image ? speak(LOOKING_LINE) : Promise.resolve();
       busy.current = true;
       setThinking(true);
       try {
         if (cooling) throw { status: 429 };
         const res = await askAi({ text, alternatives, history: history.current, state: { ...stateRef.current(), ...(small ? { smallTalk: true } : {}) }, image });
+        if (consent.current !== allowed) return;
         if (small) res.actions = [];
         remember('user', text);
         // What the user said while it was thinking comes first: an old answer changes nothing.
@@ -154,7 +157,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
       } catch (e) {
         if (e.status === 429 && !cooling) coolUntil.current = performance.now() + (e.retryAfter * 1000 || COOL_MS);
         // "Don't switch the camera" must not switch it just because the model is unreachable.
-        if (ordered.current !== orders) return;
+        if (ordered.current !== orders || consent.current !== allowed) return;
         if (small) return;
         if (cmd && cmd.action !== 'offtopic' && !isNegative(text)) actRef.current.local(cmd);
         else await speak(e.status === 429 ? L.AI_BUSY : L.AI_DOWN);
@@ -171,8 +174,9 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
 
   converseRef.current = converse;
 
-  // Switched off: nothing that was said before may still be sent.
+  // Switched off: nothing that was said before may still be sent, and an answer on its way is dropped.
   useEffect(() => {
+    consent.current++;
     history.current = [];
     pending.current = null;
   }, [enabled, openTalk]);
@@ -210,16 +214,16 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
 
   // Says a few short sentences as one answer, and remembers what the talk is about.
   const converseLines = useCallback(
-    async (lines, { said, bye = false } = {}) => {
+    async (lines, { said, kinds = [] } = {}) => {
       // Said and answered on the phone, so it stays there. Only "Open conversation" may use it as context.
-      if (mayShare.current && !painful(said ?? '')) {
+      if (mayShare.current && !staysPrivate(said ?? '', kinds)) {
         if (said) remember('user', said);
         remember('assistant', lines.join(' '));
       }
       const asked = HOW_ASKED.test(lines.at(-1));
       const t = talk.current;
       talk.current = { at: performance.now(), greeted: true, howAsked: t.howAsked || asked, asked };
-      if (bye) talk.current.at = -Infinity;
+      if (kinds.includes('bye')) talk.current.at = -Infinity;
       if (/\?$/.test(lines.at(-1)) && !asked) (askedAt.current = performance.now()), (askedBy.current = 'app');
       await actRef.current.sayAll(lines);
       if (talk.current.at > -Infinity) talk.current.at = performance.now();
@@ -293,7 +297,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
         const lines = chatReply(topic, { ...talk.current, ...st.chat, hour: new Date().getHours() });
         // "This is my friend" also answers who the photo is of.
         if (topic.kinds.includes('introduce')) actRef.current.applyMode(st.facing === 'user' ? 'selfie' : 'portrait', { silent: true });
-        converseLines(lines, { said: text, bye: topic.kinds.includes('bye') });
+        converseLines(lines, { said: text, kinds: topic.kinds });
         return true;
       }
       if (route === 'ai') {
