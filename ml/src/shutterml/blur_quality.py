@@ -12,8 +12,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 OUT = ROOT / "runs" / "blur_quality"
-APP_MODEL = ROOT.parent / "src" / "lib" / "quality-model.json"
 
+CACHE = OUT / "cache"
+THREADS = 5
+_ZIP = {}
 CLASSES = ["sharp", "motion", "defocus", "haze", "noise"]
 WORK = 320
 CROP = 160
@@ -220,8 +222,9 @@ def read_source(kind, ref):
     if kind == "unsplash":
         img = cv2.imread(ref, cv2.IMREAD_COLOR)
     else:
-        with zipfile.ZipFile(RAW / "fairface" / "fairface-img-margin025-trainval.zip") as z:
-            img = cv2.imdecode(np.frombuffer(z.read(ref), np.uint8), cv2.IMREAD_COLOR)
+        if "z" not in _ZIP:  # reading the index of 97k files takes 0.2 s, so open once per process
+            _ZIP["z"] = zipfile.ZipFile(RAW / "fairface" / "fairface-img-margin025-trainval.zip")
+        img = cv2.imdecode(np.frombuffer(_ZIP["z"].read(ref), np.uint8), cv2.IMREAD_COLOR)
     return None if img is None else img[..., ::-1]
 
 
@@ -277,7 +280,7 @@ def build_one(args):
 def build(n_unsplash, n_fairface, seed, keep_share):
     sources = load_sources(n_unsplash, n_fairface, seed)
     jobs = [(i, k, r, seed * 100003 + i) for i, (k, r) in enumerate(sources)]
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(THREADS, initializer=cv2.setNumThreads, initargs=(1,)) as pool:
         out = [r for r in pool.map(build_one, jobs, chunksize=32) if r is not None]
     lap_norm = np.array([o[2][1] for o in out])
     keep = []
@@ -297,81 +300,222 @@ def build(n_unsplash, n_fairface, seed, keep_share):
     return np.array(x), np.array(p), np.array(y), np.array(group), len(out), len(keep)
 
 
-def norm_patch(p):
-    p = p.astype(np.float32)
-    m = p.mean(axis=(1, 2), keepdims=True)
-    s = p.std(axis=(1, 2), keepdims=True)
-    return (p - m) / (s + 8)
+# --- training pool: more FairFace photos, never one of the validation or test photos ---
 
 
-CHANNELS = [1, 8, 16, 24, 32]
+def relight(work, rng):
+    """Mixed light, casts and contrast, so that the model reads blur and not the colour of the room."""
+    img = work.astype(np.float32)
+    if rng.random() < 0.6:
+        img = 255 * (img / 255) ** rng.uniform(0.7, 1.45)
+        img = img * rng.uniform(0.86, 1.14, size=3)
+        grey = luma(img)[..., None]
+        img = grey + (img - grey) * rng.uniform(0.65, 1.3)
+    if rng.random() < 0.35:
+        a = rng.uniform(0, 2 * np.pi)
+        yy, xx = np.mgrid[: img.shape[0], : img.shape[1]] / WORK - 0.5
+        img = img * (1 + (np.cos(a) * xx + np.sin(a) * yy) * rng.uniform(0.2, 0.9))[..., None]
+    return np.clip(img, 0, 255).astype(np.uint8)
 
 
-def make_net(n_features, hidden):
+def degrade_train(work, label, rng):
+    """`degrade` with wider ranges (milder and stronger cases) on relit photos. Training only."""
+    img = relight(work, rng).astype(np.float32)
+    if label == "motion":
+        img = cv2.filter2D(img, -1, motion_kernel(rng, rng.uniform(8.5, 36)), borderType=cv2.BORDER_REFLECT)
+        if rng.random() < 0.15:  # a shaken phone is often a little out of focus too
+            img = cv2.GaussianBlur(img, (0, 0), rng.uniform(0.4, 1.0))
+        crop = phone_noise(to_crop(img), rng, rng.uniform(0, 4))
+    elif label == "defocus":
+        img = cv2.filter2D(img, -1, disk_kernel(rng.uniform(3.2, 10)), borderType=cv2.BORDER_REFLECT)
+        crop = phone_noise(to_crop(img), rng, rng.uniform(0, 4))
+    else:
+        return degrade(img.astype(np.uint8), label, rng)
+    return jpeg(np.clip(crop, 0, 255), rng)
+
+
+def pool_one(args):
+    ref, seed, cut, variants = args
+    img = read_source("fairface", ref)
+    if img is None or min(img.shape[:2]) < 160:
+        return None
+    rng = np.random.default_rng(seed)
+    work = face_crop(img, rng)
+    if features(to_crop(work.astype(np.float32)))[1] < cut:
+        return None
+    rows = []
+    for _ in range(variants):
+        for c in CLASSES:
+            crop = degrade_train(work, c, rng)
+            rows.append((CLASSES.index(c), features(crop), patch_of(crop)))
+    return rows
+
+
+def dataset(a):
+    """Build once and keep on disk: the baseline set (same test photos, same damage) and the extra pool."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    base_file = CACHE / f"base_{a.fairface}_{a.seed}.npz"
+    if not base_file.exists():
+        x, p, y, group, sources, kept = build(a.unsplash, a.fairface, a.seed, a.keep)
+        rng = np.random.default_rng(a.seed)
+        ids = np.unique(group)
+        rng.shuffle(ids)
+        n_test = len(ids) // 6
+        split = np.zeros(len(y), np.int8)  # 0 train, 1 validation, 2 test
+        split[np.isin(group, ids[n_test : 2 * n_test])] = 1
+        split[np.isin(group, ids[:n_test])] = 2
+        np.savez(base_file, x=x, p=p, y=y, split=split, sources=sources, kept=kept)
+        print(f"baseline set built: {len(y)} samples", flush=True)
+    base = dict(np.load(base_file))
+
+    pool_file = CACHE / f"pool_{a.extra}_{a.variants}_{a.seed}.npz"
+    if not pool_file.exists():
+        names = [n for _, n in load_sources(0, a.fairface + a.extra, a.seed)]
+        used, extra = set(names[: a.fairface]), names[a.fairface :]
+        assert not used & set(extra), "extra training photos overlap the baseline photos"
+        # The same sharpness bar as the baseline: feature 1 of the sharpest half of its photos.
+        cuts = []
+        for i, ref in enumerate(names[:2000]):
+            work = face_crop(read_source("fairface", ref), np.random.default_rng(a.seed * 100003 + i))
+            cuts.append(features(to_crop(work.astype(np.float32)))[1])
+        cut = float(np.quantile(cuts, 1 - a.keep))
+        most = len(extra) * a.variants * len(CLASSES)
+        x = np.zeros((most, len(FEATURES)), np.float32)
+        p = np.zeros((most, PATCH, PATCH), np.uint8)
+        y = np.zeros(most, np.int8)
+        n = 0
+        jobs = [(r, a.seed * 100003 + a.fairface + i, cut, a.variants) for i, r in enumerate(extra)]
+        started = time.time()
+        with ProcessPoolExecutor(THREADS, initializer=cv2.setNumThreads, initargs=(1,)) as pool:
+            for j, rows in enumerate(pool.map(pool_one, jobs, chunksize=16)):
+                if j % 5000 == 0:
+                    print(f"  pool {j}/{len(jobs)}, {n} samples, {time.time() - started:.0f}s", flush=True)
+                for label, f, patch in rows or ():
+                    x[n], p[n], y[n] = f, patch, label
+                    n += 1
+        np.savez(pool_file, x=x[:n], p=p[:n], y=y[:n])
+        print(f"pool built: {n} samples", flush=True)
+    return base, dict(np.load(pool_file))
+
+
+# --- network ---
+
+
+def patch_tensor(p, device):
+    """Same normalisation as quality.js, plus its Laplacian as a second channel when asked for."""
+    import torch
+
+    t = torch.from_numpy(np.ascontiguousarray(p)).to(device).float()[:, None]
+    m = t.mean(dim=(2, 3), keepdim=True)
+    s = t.std(dim=(2, 3), keepdim=True, unbiased=False)
+    return (t - m) / (s + 8)
+
+
+def add_inputs(t, inputs):
+    import torch
+
+    if inputs == 1:
+        return t
+    q = torch.nn.functional.pad(t, (1, 1, 1, 1), mode="replicate")
+    lap = q[:, :, 1:-1, :-2] + q[:, :, 1:-1, 2:] + q[:, :, :-2, 1:-1] + q[:, :, 2:, 1:-1] - 4 * t
+    return torch.cat([t, lap], 1)
+
+
+def make_net(channels, n_features, hidden):
     import torch
     from torch import nn
 
     class Net(nn.Module):
         def __init__(self):
             super().__init__()
-            self.convs = nn.ModuleList(
-                nn.Conv2d(a, b, 3, stride=2, padding=1) for a, b in zip(CHANNELS, CHANNELS[1:])
-            )
-            self.fc1 = nn.Linear(CHANNELS[-1] + n_features, hidden)
+            pairs = list(zip(channels, channels[1:]))
+            self.convs = nn.ModuleList(nn.Conv2d(a, b, 3, stride=2, padding=1, bias=False) for a, b in pairs)
+            self.norms = nn.ModuleList(nn.BatchNorm2d(b) for _, b in pairs)
+            self.fc1 = nn.Linear(2 * channels[-1] + n_features, hidden)
+            self.drop = nn.Dropout(0.1)
             self.fc2 = nn.Linear(hidden, len(CLASSES))
 
         def forward(self, patch, feats):
-            h = patch
-            for conv in self.convs:
-                h = torch.relu(conv(h))
-            h = torch.cat([h.mean(dim=(2, 3)), feats], dim=1)
-            return self.fc2(torch.relu(self.fc1(h)))
+            h = add_inputs(patch, channels[0])
+            for conv, norm in zip(self.convs, self.norms):
+                h = torch.relu(norm(conv(h)))
+            h = torch.cat([h.mean(dim=(2, 3)), h.amax(dim=(2, 3)), feats], dim=1)
+            return self.fc2(self.drop(torch.relu(self.fc1(h))))
 
     return Net()
 
 
-def train_net(p, z, y, hidden, epochs, seed, val=None):
+def train_net(data, val, channels, hidden, epochs, seed, lr=4e-3, batch=512):
+    """data = (patches uint8, standardised features, labels). Returns the averaged (EMA) network."""
     import torch
 
     torch.manual_seed(seed)
-    torch.set_num_threads(8)
-    net = make_net(z.shape[1], hidden)
-    opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=3e-3, total_steps=epochs * ((len(y) + 255) // 256))
-    tp = torch.from_numpy(norm_patch(p))[:, None]
-    tz = torch.from_numpy(z.astype(np.float32))
-    ty = torch.from_numpy(y.astype(np.int64))
-    gen = torch.Generator().manual_seed(seed)
+    torch.set_num_threads(THREADS)
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    p, z, y = data
+    net = make_net(channels, z.shape[1], hidden).to(device)
+    steps = len(y) // batch
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=0.02)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=epochs * steps, pct_start=0.15)
+    ema = {k: v.detach().clone() for k, v in net.state_dict().items()}
+    rng = np.random.default_rng(seed)
+    z = z.astype(np.float32)
+    y = y.astype(np.int64)
+    done = 0
     for epoch in range(epochs):
         net.train()
-        order = torch.randperm(len(ty), generator=gen)
-        total = 0.0
-        for s in range(0, len(ty), 256):
-            b = order[s : s + 256]
-            bp = tp[b]
-            if torch.rand(1, generator=gen) < 0.5:
-                bp = bp.flip(3)
-            k = int(torch.randint(0, 4, (1,), generator=gen))
-            bp = torch.rot90(bp, k, (2, 3))
-            loss = torch.nn.functional.cross_entropy(net(bp, tz[b]), ty[b], label_smoothing=0.05)
+        order = rng.permutation(len(y))
+        total = torch.zeros((), device=device)
+        started = time.time()
+        for s in range(steps):
+            b = order[s * batch : (s + 1) * batch]
+            bp = patch_tensor(p[b], device)
+            # A different flip or quarter turn for every picture.
+            flip = torch.from_numpy(rng.random((3, len(b))) < 0.5).to(device)[..., None, None, None]
+            bp = torch.where(flip[0], bp.flip(3), bp)
+            bp = torch.where(flip[1], bp.flip(2), bp)
+            bp = torch.where(flip[2], bp.transpose(2, 3), bp)
+            out = net(bp, torch.from_numpy(z[b]).to(device))
+            loss = torch.nn.functional.cross_entropy(out, torch.from_numpy(y[b]).to(device), label_smoothing=0.04)
             opt.zero_grad()
             loss.backward()
             opt.step()
             sched.step()
-            total += float(loss.detach()) * len(b)
-        if val is not None and (epoch % 5 == 4 or epoch == epochs - 1):
-            acc = (net_predict(net, *val[:2]).argmax(1) == val[2]).mean()
-            print(f"  epoch {epoch + 1}: loss {total / len(ty):.4f}, validation accuracy {acc:.4f}", flush=True)
-    return net
+            total += loss.detach()
+            done += 1
+            if done % 5 == 0:
+                decay = min(0.995, done / (done + 40))
+                with torch.no_grad():
+                    for k, v in net.state_dict().items():
+                        if v.is_floating_point():
+                            ema[k].lerp_(v, 1 - decay)
+        line = f"  epoch {epoch + 1}/{epochs}: loss {float(total) / steps:.4f} {time.time() - started:.0f}s"
+        if epoch % 3 == 2 or epoch == epochs - 1:
+            live = {k: v.detach().clone() for k, v in net.state_dict().items()}
+            for name, state in (("raw", live), ("ema", ema)):
+                net.load_state_dict(state)
+                r = report(net_predict(net, *val[:2]), val[2])
+                line += (
+                    f" | val {name} acc {r['accuracy']:.4f} caught {r['blurry_vs_sharp']['blurry_caught']:.4f}"
+                    f" fa {r['sharp_false_alarm_at_threshold']:.4f} motion {r['recall']['motion']:.3f}"
+                )
+            net.load_state_dict(live)
+        print(line, flush=True)
+    net.load_state_dict(ema)
+    return net.cpu()
 
 
 def net_predict(net, p, z):
     import torch
 
+    device = next(net.parameters()).device
     net.eval()
+    out = []
     with torch.no_grad():
-        logits = net(torch.from_numpy(norm_patch(p))[:, None], torch.from_numpy(z.astype(np.float32)))
-        return torch.softmax(logits, 1).numpy()
+        for s in range(0, len(p), 512):
+            feats = torch.from_numpy(z[s : s + 512].astype(np.float32)).to(device)
+            out.append(torch.softmax(net(patch_tensor(p[s : s + 512], device), feats), 1).cpu().numpy())
+    return np.concatenate(out)
 
 
 def report(prob, y, threshold=0.6):
@@ -401,79 +545,96 @@ def report(prob, y, threshold=0.6):
     }
 
 
-def export(net, mean, std):
-    sd = {k: v.detach().numpy() for k, v in net.state_dict().items()}
-    convs = []
-    for i in range(len(CHANNELS) - 1):
-        convs.append({"w": sd[f"convs.{i}.weight"].round(5).ravel().tolist(), "b": sd[f"convs.{i}.bias"].round(5).tolist()})
+def fold(net):
+    """Put each batch norm into the weights and bias of the convolution before it."""
+    layers = []
+    for conv, norm in zip(net.convs, net.norms):
+        scale = (norm.weight / (norm.running_var + norm.eps).sqrt()).detach()
+        w = conv.weight.detach() * scale[:, None, None, None]
+        b = (norm.bias - norm.running_mean * scale).detach()
+        layers.append((w.numpy(), b.numpy()))
+    return layers
+
+
+def rounded(a):
+    return [round(float(v), 5) for v in np.ravel(a)]
+
+
+def export(net, mean, std, channels):
+    convs = [{"w": rounded(w), "b": rounded(b)} for w, b in fold(net)]
     return {
-        "version": 2,
+        "version": 3,
         "classes": CLASSES,
         "features": FEATURES,
         "crop": CROP,
         "patch": PATCH,
-        "channels": CHANNELS,
+        "channels": channels,
         "mean": mean.round(6).tolist(),
         "std": std.round(6).tolist(),
         "convs": convs,
-        "fc1": {"w": sd["fc1.weight"].round(5).ravel().tolist(), "b": sd["fc1.bias"].round(5).tolist()},
-        "fc2": {"w": sd["fc2.weight"].round(5).ravel().tolist(), "b": sd["fc2.bias"].round(5).tolist()},
-        "hidden": int(sd["fc1.bias"].shape[0]),
+        "fc1": {"w": rounded(net.fc1.weight.detach()), "b": rounded(net.fc1.bias.detach())},
+        "fc2": {"w": rounded(net.fc2.weight.detach()), "b": rounded(net.fc2.bias.detach())},
+        "hidden": int(net.fc1.bias.shape[0]),
     }
 
 
 def main():
     ap = argparse.ArgumentParser(description="Train the blur, shake, haze and low-light frame classifier")
     ap.add_argument("--unsplash", type=int, default=0)
-    ap.add_argument("--fairface", type=int, default=16000)
+    ap.add_argument("--fairface", type=int, default=16000, help="photos of the fixed train/validation/test set")
+    ap.add_argument("--extra", type=int, default=72000, help="further photos, used for training only")
+    ap.add_argument("--variants", type=int, default=2, help="damaged versions of each extra photo per class")
     ap.add_argument("--keep", type=float, default=0.5, help="share of the sharpest source images kept")
-    ap.add_argument("--hidden", type=int, default=32)
+    ap.add_argument("--channels", default="2,16,24,32,48,64")
+    ap.add_argument("--hidden", type=int, default=64)
     ap.add_argument("--epochs", type=int, default=24)
+    ap.add_argument("--limit", type=int, default=0, help="pilot: use only this many pool samples")
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--no-export", action="store_true")
+    ap.add_argument("--name", default="candidate", help="output folder under runs/blur_quality")
     a = ap.parse_args()
+    if a.unsplash:
+        ap.error("Unsplash Lite is for evaluation only, never training")
 
     started = time.time()
-    x, p, y, group, sources, kept = build(a.unsplash, a.fairface, a.seed, a.keep)
-    print(f"sources {sources}, kept {kept} sharpest, samples {len(y)} in {time.time() - started:.0f}s", flush=True)
-    rng = np.random.default_rng(a.seed)
-    ids = np.unique(group)
-    rng.shuffle(ids)
-    n_test = len(ids) // 6
-    test_ids = set(ids[:n_test].tolist())
-    val_ids = set(ids[n_test : 2 * n_test].tolist())
-    is_test = np.array([g in test_ids for g in group])
-    is_val = np.array([g in val_ids for g in group])
-    is_train = ~is_test & ~is_val
+    channels = [int(c) for c in a.channels.split(",")]
+    base, pool = dataset(a)
+    split = base["split"]
+    n_pool = len(pool["y"])
+    pick = np.arange(n_pool)
+    if a.limit and a.limit < n_pool:
+        pick = np.sort(np.random.default_rng(a.seed).choice(n_pool, a.limit, replace=False))
+    train_x = np.concatenate([base["x"][split == 0], pool["x"][pick]])
+    train_p = np.concatenate([base["p"][split == 0], pool["p"][pick]])
+    train_y = np.concatenate([base["y"][split == 0], pool["y"][pick]])
+    del pool
+    mean = train_x.mean(0).astype(np.float64)
+    std = train_x.std(0).astype(np.float64) + 1e-6
 
-    mean = x[is_train].mean(0)
-    std = x[is_train].std(0) + 1e-6
-    z = (x - mean) / std
-    net = train_net(p[is_train], z[is_train], y[is_train], a.hidden, a.epochs, a.seed, val=(p[is_val], z[is_val], y[is_val]))
-    test = report(net_predict(net, p[is_test], z[is_test]), y[is_test])
-    print(json.dumps(test, indent=2))
+    def part(k):
+        return base["p"][split == k], (base["x"][split == k] - mean) / std, base["y"][split == k]
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    model = export(net, mean, std)
+    print(f"training samples {len(train_y)}", flush=True)
+    val = part(1)
+    net = train_net((train_p, (train_x - mean) / std, train_y), val, channels, a.hidden, a.epochs, a.seed)
+    out = OUT / a.name
+    out.mkdir(parents=True, exist_ok=True)
+    import torch
+
+    torch.save({"net": net.state_dict(), "mean": mean, "std": std, "channels": channels}, out / "net.pt")
+    model = export(net, mean, std, channels)
     summary = {
         "trained": time.strftime("%Y-%m-%d %H:%M"),
         "seconds": round(time.time() - started),
-        "sources": sources,
-        "sources_kept": kept,
-        "samples": int(len(y)),
-        "split_by_source_image": {"train": int(is_train.sum()), "val": int(is_val.sum()), "test": int(is_test.sum())},
         "args": vars(a),
-        "test": test,
-        "data": "FairFace face crops (CC BY 4.0), optionally Unsplash Lite, with synthetic shake, defocus, haze/smudge and low-light noise",
+        "train_samples": len(train_y),
+        "validation": report(net_predict(net, *val[:2]), val[2]),
+        "data": "FairFace face crops (CC BY 4.0) with synthetic shake, defocus, haze/smudge and low-light noise",
     }
-    (OUT / "model.json").write_text(json.dumps(model))
-    (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
-    fixture = fixture_cases(net, mean, std)
-    (OUT / "fixture.json").write_text(json.dumps(fixture))
-    if not a.no_export:
-        APP_MODEL.write_text(json.dumps(model))
-        (ROOT.parent / "src" / "lib" / "quality-fixture.json").write_text(json.dumps(fixture))
-        print(f"exported {APP_MODEL}")
+    (out / "model.json").write_text(json.dumps(model, separators=(",", ":")))
+    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    (out / "fixture.json").write_text(json.dumps(fixture_cases(net, mean, std)))
+    print(json.dumps(summary["validation"]), flush=True)
+    print(f"written {out} (the app is changed only by: python -m shutterml.blur_eval --ship)", flush=True)
 
 
 def fixture_cases(net, mean, std):
