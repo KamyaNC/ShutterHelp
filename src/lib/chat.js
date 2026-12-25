@@ -163,10 +163,13 @@ const feeling = (m, t) => {
 };
 // What a sentence must contain before the trained model may choose these replies.
 const NEEDS = { praise: /\byou(?:'re|r)?\b|\b(?:good|great|nice) (?:job|work|one)\b|\bwell done\b/, nervous: /\b(?:photos?|pictures?|pics?|camera|pos(?:e|ing)|smil(?:e|ing)|nervous|shy|awkward|photogenic|look|looking|weird|stiff|this)\b/ };
-// Painful matters stay on the phone, whatever else the sentence says.
-// A remark that never becomes context for the AI: the reply already took it for a feeling, or it is painful.
+// Matters of the heart, health, work and family. They stay on the phone, also with "Open conversation" on.
 const FEELINGS = ['sad', 'hard', 'relief', 'miss'];
-export const staysPrivate = (text, kinds = []) => kinds.some((k) => FEELINGS.includes(k)) || painful(text);
+// Health, money, work, family and law, by name: the mood model does not know all of them.
+const PERSONAL = /\b(?:cancer|chemo\w*|tumou?r|lymphoma|leuk\w+|dialysis|palsy|thyroid|diabet\w+|seizures?|stroke|surgery|hospital|treatment|medicines?|tablets|diagnos\w+|therap(?:y|ist)|counsell?or|depress\w+|anxiety|panic attacks?|going blind|losing my (?:sight|hearing)|hearing is going|miscarr\w+|ivf|periods|bruises?|memorial|grave|widow\w*|loans?|debts?|emis?|mortgage|bankrupt\w*|skint|broke this|scam\w*|redundan\w+|laid (?:me|him|her|us) off|fired|resign\w*|unemployed|salary|divorc\w*|separat(?:ed|ion)|custody|my ex|ran away|stopped (?:calling|talking)|abus\w+|court|police|lawyer|visa|green card|deport\w*|ashamed|hate my \w+|crying|cried|drink(?:ing)? too much|for good)\b/;
+// m: what the mood model says. A hint is enough here: silence costs less than a private sentence sent out.
+export const staysPrivate = (text, kinds = [], m = null) =>
+  [...kinds, MOOD_OF(norm(text))].some((k) => FEELINGS.includes(k)) || painful(text) || PERSONAL.test(norm(text)) || (Boolean(m) && FEELINGS.reduce((sum, k) => sum + m.of(k), 0) >= 0.3);
 export const painful = (text) => MOOD_OF(norm(text)) === 'sad' || /\bfuneral\b/.test(norm(text));
 const GLAD = new Set(['occasion', 'happy', 'family']);
 const CHEERFUL = new Set(['happy', 'introduce', 'family', 'occasion', 'praise', 'together']);

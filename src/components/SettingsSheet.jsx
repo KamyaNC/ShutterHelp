@@ -153,7 +153,7 @@ export default function SettingsSheet({ open, onClose, settings, update, voiceSu
           <Toggle
             id="t-opentalk"
             label="Open conversation"
-            hint="Chat freely. What the phone cannot answer goes to Groq, words only."
+            hint="Light questions that are not about photos may go to Groq too, words only."
             checked={settings.openTalk}
             onChange={(v) => update({ openTalk: v })}
           />

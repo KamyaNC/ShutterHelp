@@ -1,7 +1,7 @@
 import { poseQuestion } from './pose-talk.js';
 import { NO_POSES, isNegative } from './commands.js';
 import { chatTopic, forOthers, painful } from './chat.js';
-import { friendTopic, isOtherTalk, moodModel, staysHere, talkModel } from './friend.js';
+import { friendTopic, isOtherTalk, knowsFeelings, moodModel, staysHere, talkModel, tender } from './friend.js';
 
 export const LOCAL_ACTIONS = new Set(['pose', 'hush', 'camera', 'switch', 'shoot', 'mode', 'voice', 'listen', 'steady', 'menu', 'stopgoal', 'goal', 'ev', 'look', 'option', 'photos', 'back', 'settings', 'close']);
 // Answered on the phone from the live framing, light and blur models: instant, no network.
@@ -54,6 +54,12 @@ export const wordCount = (t) => String(t ?? '').trim().split(/\s+/).filter(Boole
 const norm = (t) => ` ${String(t ?? '').toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim()} `;
 
 // chat: the assistant is switched on, also when its server cannot be reached. talking, asked: see chat.js.
+// Everyday words may only leave the phone as a light question about nobody here. A list of private words
+// always misses some; what people tell about themselves is hardly ever such a question.
+const LIGHT_QUESTION = /^ (?:(?:so|well|hey|and|okay|ok|by the way) )*(?:(?:do|did|are|were|can|could|will|would|have) you|(?:is|are|was|does|do|can|could|will|would|should) (?:it|there|people|the|a|an|this|that)|what|what's|whats|who|who's|whos|where|when|why|how|which|sing|tell me an?)\b/;
+const SOMEBODY = /\b(?:i|i'm|im|i've|ive|i'll|i'd|me|my|mine|myself|we|we're|we've|our|ours|us|he|he's|she|she's|him|his|her|hers|they|they're|them|their|someone|somebody|anyone|anybody|nobody|everyone|husband|wife|mom|mum|dad|mother|father|son|daughter|brother|sister|baby|boss)\b/;
+const lightQuestion = (text) => LIGHT_QUESTION.test(norm(text)) && !SOMEBODY.test(norm(text)) && !tender(text);
+
 export function routeSpeech(text, cmd, { aiOn = false, chat = aiOn, followUp = false, talking = false, asked = false, openTalk = false } = {}) {
   const n = wordCount(text);
   if (!n) return 'ignore';
@@ -65,16 +71,18 @@ export function routeSpeech(text, cmd, { aiOn = false, chat = aiOn, followUp = f
   if (cmd?.action === 'ask' && cmd.value === 'pose' && isNegative(text)) return 'ignore';
   // A question about something else is talk like any other.
   const real = cmd?.action === 'offtopic' ? null : cmd;
+  // "Take it, I have been crying all night": the phone obeys, the rest of the sentence stays here.
+  if (real && real.action !== 'ask' && tender(text)) return isNegative(text) ? 'ignore' : 'local';
   // "don't switch the camera" must not switch it: let the model read the whole sentence.
   if (real && !['ask', 'stopgoal'].includes(real.action) && isNegative(text)) return aiOn ? 'ai' : 'ignore';
   // Everyday questions a friend behind the camera would answer. A reply to the app's own question
   // and "thanks" come first.
   const answer = norm(text).replace(/ please $/, ' ');
-  const reply = n <= ANSWER_WORDS && ((followUp === 'app' && answerKind(answer)) || (followUp === true && answers(norm(text)) && (openTalk || subjectOnly(norm(text)))));
+  const reply = n <= ANSWER_WORDS && ((followUp === 'app' && answerKind(answer)) || (followUp === true && answers(norm(text)) && subjectOnly(norm(text))));
   const small = chat && !reply && !real ? smallTalk(text, { talking, asked }) : null;
   // "Open conversation" (off unless the user wants it): in the middle of a talk the AI may answer what
   // the phone has no real answer for. Words only.
-  const open = openTalk && aiOn && talking && !real && n <= 16 && !forOthers(text);
+  const open = openTalk && knowsFeelings() && aiOn && talking && !real && n <= 16 && !forOthers(text);
   const vague = small?.kinds[0] === 'okay'; // heard, but not understood: any real answer is better
   if (small && !vague) return 'smalltalk';
   if (!real && painful(text)) return vague ? 'smalltalk' : 'ignore';
@@ -89,8 +97,8 @@ export function routeSpeech(text, cmd, { aiOn = false, chat = aiOn, followUp = f
   if (real?.action === 'ask' && LOCAL_ASKS.has(real.value)) return 'local';
   if (real) return real.action === 'ask' && staysHere(text) ? 'ignore' : 'ai';
   if (followUp === 'app' && n <= ANSWER_WORDS && answerKind(answer)) return answerKind(answer);
-  if (followUp === true && n <= ANSWER_WORDS && answers(norm(text)) && (openTalk || subjectOnly(norm(text))) && (PERSON.test(norm(text)) || NOT_PERSON.test(norm(text)) || !staysHere(text))) return 'ai';
-  return meant(norm(text)) && (!staysHere(text) || PLAN.test(norm(text))) ? 'ai' : open && !isOtherTalk(text) ? 'ai' : vague ? 'smalltalk' : 'ignore';
+  if (followUp === true && !tender(text) && n <= ANSWER_WORDS && answers(norm(text)) && subjectOnly(norm(text)) && (PERSON.test(norm(text)) || NOT_PERSON.test(norm(text)) || !staysHere(text))) return 'ai';
+  return meant(norm(text)) && (!staysHere(text) || PLAN.test(norm(text))) ? 'ai' : open && lightQuestion(text) && !isOtherTalk(text) ? 'ai' : vague ? 'smalltalk' : 'ignore';
 }
 
 export function wantsLook(text, cmd) {

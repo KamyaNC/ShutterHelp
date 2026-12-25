@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { aiStatus, askAi, captionOf, frameDataUrl } from '../lib/ai-client.js';
 import { COMPLIMENT_AFTER_MS } from '../lib/humanize.js';
-import { chatReply, openingLines, staysPrivate } from '../lib/chat.js';
-import { friendTopic, loadTalkModel } from '../lib/friend.js';
+import { chatReply, openingLines } from '../lib/chat.js';
+import { friendTopic, loadTalkModel, tender } from '../lib/friend.js';
 import { LOOKING_LINE } from '../lib/scene-coach.js';
 import { lineForActions, routeSpeech, smallTalk, wantsLook } from '../lib/assistant-route.js';
 import { isNegative, parseCommand } from '../lib/commands.js';
@@ -25,17 +25,17 @@ const LOOK_LINE_MS = 1200;
 const COOL_MS = 20000;
 
 // Asked about the picture, and not only sent because "Open conversation" is on.
-const routeIsPhoto = (text, cmd, aiOn) => routeSpeech(text, cmd, { aiOn, chat: false, followUp: true }) === 'ai' || Boolean(cmd);
+const routeIsPhoto = (text, cmd, aiOn) => routeSpeech(text, cmd, { aiOn, chat: false, followUp: true }) === 'ai' || Boolean(cmd && cmd.action !== 'offtopic');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie, say, coachSay = say, quiet, speaking, getState, act }) {
   const [available, setAvailable] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const history = useRef([]); // goes to the AI with the next question
-  const mayShare = useRef(false);
+  // Goes to the AI with the next question. Only what went there before, and its answers: never what was
+  // said and answered on the phone.
+  const history = useRef([]);
   const consent = useRef(0); // changes with each switch of the settings below
-  mayShare.current = enabled && openTalk;
   const ordered = useRef(0); // counts the commands done on the phone
   const declinedAt = useRef(-Infinity);
   const askedAt = useRef(-Infinity);
@@ -127,7 +127,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
       setThinking(true);
       try {
         if (cooling) throw { status: 429 };
-        const res = await askAi({ text, alternatives, history: history.current, state: { ...stateRef.current(), ...(small ? { smallTalk: true } : {}) }, image });
+        const res = await askAi({ text, alternatives: small ? [] : alternatives.filter((a) => !tender(a)), history: history.current, state: { ...stateRef.current(), ...(small ? { smallTalk: true } : {}) }, image });
         if (consent.current !== allowed) return;
         if (small) res.actions = [];
         remember('user', text);
@@ -145,6 +145,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
         })();
         // Never "got it" before there is a photo.
         if (acts.some((x) => x.name === 'take_photo') && (await doing)) line = L.NOT_TAKEN;
+        if (consent.current !== allowed) return;
         remember('assistant', captionOf(line));
         if (image) await Promise.race([intro, sleep(Math.max(0, LOOK_LINE_MS - (performance.now() - started)))]);
         // Never into the middle of the user's sentence.
@@ -174,9 +175,14 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
 
   converseRef.current = converse;
 
+  // Camera closed or page hidden: what is still waiting is not asked any more.
+  useEffect(() => {
+    if (!live) pending.current = null;
+  }, [live]);
   // Switched off: nothing that was said before may still be sent, and an answer on its way is dropped.
   useEffect(() => {
     consent.current++;
+    gen.current++;
     history.current = [];
     pending.current = null;
   }, [enabled, openTalk]);
@@ -206,6 +212,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
       }
       if (cmd.action === 'camera') return a.applyMode('selfie', { silent });
       if (cmd.action === 'shoot') return silent ? a.takePhoto({ patient: true }) : capture(cmd.count);
+      if (cmd.action === 'listen') pending.current = null;
       if (cmd.action === 'listen' && on) await speak(L.LISTEN_OFF);
       return a.local(cmd.action === 'pose' ? { ...cmd, about: poseQuestion(text)?.about } : cmd, { silent });
     },
@@ -214,12 +221,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
 
   // Says a few short sentences as one answer, and remembers what the talk is about.
   const converseLines = useCallback(
-    async (lines, { said, kinds = [] } = {}) => {
-      // Said and answered on the phone, so it stays there. Only "Open conversation" may use it as context.
-      if (mayShare.current && !staysPrivate(said ?? '', kinds)) {
-        if (said) remember('user', said);
-        remember('assistant', lines.join(' '));
-      }
+    async (lines, kinds = []) => {
       const asked = HOW_ASKED.test(lines.at(-1));
       const t = talk.current;
       talk.current = { at: performance.now(), greeted: true, howAsked: t.howAsked || asked, asked };
@@ -254,7 +256,9 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
       // A real question while the assistant is on but cannot be reached: try once more, then say so.
       if (enabled && !on && (!cmd || cmd.action === 'offtopic') && routeSpeech(text, cmd, { aiOn: true }) === 'ai') {
         before?.();
+        const [allowed, mine] = [consent.current, gen.current];
         aiStatus().then((ok) => {
+          if (consent.current !== allowed || gen.current !== mine) return undefined;
           setAvailable(ok);
           return ok ? converse(text, cmd, alternatives) : speak(L.AI_DOWN);
         });
@@ -297,7 +301,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
         const lines = chatReply(topic, { ...talk.current, ...st.chat, hour: new Date().getHours() });
         // "This is my friend" also answers who the photo is of.
         if (topic.kinds.includes('introduce')) actRef.current.applyMode(st.facing === 'user' ? 'selfie' : 'portrait', { silent: true });
-        converseLines(lines, { said: text, kinds: topic.kinds });
+        converseLines(lines, topic.kinds);
         return true;
       }
       if (route === 'ai') {

@@ -1,5 +1,6 @@
 // Talk like a friend who is good at photography. Everyday questions about the photo are answered
 // on the phone, from what the camera sees now. Nothing here goes to the cloud.
+import { staysPrivate } from './chat.js';
 import { poseGuess, poseQuestion, setPoseModel } from './pose-talk.js';
 import { setCommandModel } from './command-model.js';
 import { loadIntent } from './intent.js';
@@ -83,6 +84,9 @@ export function isOtherTalk(text) {
   const m = model?.(text);
   return Boolean(m) && (m.label === 'overheard' || m.label === 'general') && m.p >= VERY_SURE;
 }
+// Both models must be there before everyday words may go anywhere.
+export const knowsFeelings = () => Boolean(mood && model);
+export const tender = (text) => staysPrivate(text, [], moodModel?.(text));
 // Before words leave the phone: any sign of general knowledge is enough to keep them here.
 export function staysHere(text) {
   const m = model?.(text);

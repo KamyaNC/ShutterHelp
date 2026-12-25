@@ -45,8 +45,30 @@ test('goodbye in two parts is goodbye', () => {
   assert.ok(smallTalk('goodbye see you tomorrow', {})?.kinds.includes('bye'));
 });
 
-test('a feeling never becomes context for the AI, by the same judgement as the reply', () => {
-  for (const kind of ['sad', 'hard', 'relief', 'miss']) assert.equal(staysPrivate('anything', [kind]), true, kind);
-  assert.equal(staysPrivate('my grandmother passed away'), true);
-  assert.equal(staysPrivate('good morning', ['morning']), false);
+test('private matters stay on the phone, also with Open conversation on', () => {
+  const open = { chat: true, talking: true, openTalk: true };
+  for (const s of ['they laid me off this morning', 'my mom has stage four lymphoma', 'i am drowning in loans', 'i am seeing a therapist for it', 'i got made redundant in september', 'my green card got denied'])
+    for (const followUp of [false, true, 'app']) assert.notEqual(route(s, { ...open, followUp }), 'ai', s);
+  assert.equal(staysPrivate('good morning'), false);
+});
+
+test('a command in a private sentence is obeyed on the phone, the sentence is not sent', () => {
+  assert.equal(route('take a picture of me i have been crying all night since the divorce'), 'local');
+});
+
+test('without the small models nothing everyday is sent', () => {
+  const open = { chat: true, talking: true, openTalk: true };
+  setMoodModel(null);
+  try {
+    for (const s of ['we painted the kitchen green on sunday', 'my sister ran away from home']) assert.notEqual(route(s, open), 'ai', s);
+  } finally {
+    setMoodModel(JSON.parse(readFileSync(new URL('./mood-model.json', import.meta.url))));
+  }
+});
+
+test('with Open conversation on, only a light question may go, never a statement about somebody', () => {
+  const open = { chat: true, talking: true, openTalk: true };
+  for (const s of ['do you know any good movies', 'what is the weather like']) assert.equal(route(s, open), 'ai', s);
+  for (const s of ["my husband's gambling again", 'honestly what is even the point', 'i found a lump yesterday', 'things at home are not great', 'yes she passed', 'will he ever call back'])
+    for (const followUp of [false, true, 'app']) assert.notEqual(route(s, { ...open, followUp }), 'ai', s);
 });
