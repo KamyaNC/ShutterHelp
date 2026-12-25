@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { aiStatus, askAi, captionOf, frameDataUrl } from '../lib/ai-client.js';
 import { COMPLIMENT_AFTER_MS } from '../lib/humanize.js';
-import { chatReply, openingLines } from '../lib/chat.js';
+import { chatReply, openingLines, painful } from '../lib/chat.js';
 import { friendTopic, loadTalkModel } from '../lib/friend.js';
 import { LOOKING_LINE } from '../lib/scene-coach.js';
 import { lineForActions, routeSpeech, smallTalk, wantsLook } from '../lib/assistant-route.js';
@@ -32,7 +32,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie, say, coachSay = say, quiet, speaking, getState, act }) {
   const [available, setAvailable] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const history = useRef([]);
+  const history = useRef([]); // goes to the AI with the next question
+  const mayShare = useRef(false);
+  mayShare.current = enabled && openTalk;
   const ordered = useRef(0); // counts the commands done on the phone
   const declinedAt = useRef(-Infinity);
   const askedAt = useRef(-Infinity);
@@ -161,13 +163,19 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
         setThinking(false);
         const next = pending.current;
         pending.current = null;
-        if (next) converseRef.current(next.text, next.cmd, next.alternatives);
+        if (next) converseRef.current(next.text, next.cmd, next.alternatives, { small: next.small });
       }
     },
     [live, videoRef, selfie, speak, runTool],
   );
 
   converseRef.current = converse;
+
+  // Switched off: nothing that was said before may still be sent.
+  useEffect(() => {
+    history.current = [];
+    pending.current = null;
+  }, [enabled, openTalk]);
 
   const runLocal = useCallback(
     // silent: one of several commands in a sentence, where only the last one is answered.
@@ -203,8 +211,11 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
   // Says a few short sentences as one answer, and remembers what the talk is about.
   const converseLines = useCallback(
     async (lines, { said, bye = false } = {}) => {
-      if (said) remember('user', said);
-      remember('assistant', lines.join(' '));
+      // Said and answered on the phone, so it stays there. Only "Open conversation" may use it as context.
+      if (mayShare.current && !painful(said ?? '')) {
+        if (said) remember('user', said);
+        remember('assistant', lines.join(' '));
+      }
       const asked = HOW_ASKED.test(lines.at(-1));
       const t = talk.current;
       talk.current = { at: performance.now(), greeted: true, howAsked: t.howAsked || asked, asked };
@@ -255,8 +266,9 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
         actRef.current.friend(friendTopic(text));
         return true;
       }
+      const small = route === 'ai' && !routeIsPhoto(text, cmd, on);
       if (route === 'ai' && busy.current) {
-        pending.current = { text, cmd, alternatives };
+        pending.current = { text, cmd, alternatives, small };
         return true;
       }
       before?.();
@@ -285,7 +297,7 @@ export function useAssistant({ enabled, openTalk = false, live, videoRef, selfie
         return true;
       }
       if (route === 'ai') {
-        converse(text, cmd, alternatives, { small: !routeIsPhoto(text, cmd, on) });
+        converse(text, cmd, alternatives, { small });
         return true;
       }
       runLocal(cmd, text);
